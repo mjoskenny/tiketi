@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeftIcon, CalendarIcon, ClockIcon, DollarSignIcon, DownloadIcon, EditIcon, EyeIcon, MapPinIcon, QrCodeIcon, SearchIcon, TicketIcon, TrendingUpIcon, UsersIcon } from '../components/Icon'
+import { ArrowLeftIcon, CalendarIcon, ClockIcon, DollarSignIcon, DownloadIcon, EditIcon, MapPinIcon, QrCodeIcon, SearchIcon, TicketIcon, TrendingUpIcon, UsersIcon } from '../components/Icon'
 import { formatPrice } from '../data/events'
 import type { Event, Order, Ticket } from '../lib/types'
 import { supabase } from '../lib/supabase'
@@ -107,11 +107,9 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
   }
 
   const tiers = event.ticket_tiers ?? []
-  const eventTags = Array.isArray(event.tags)
-    ? event.tags
-    : typeof event.tags === 'string'
-      ? event.tags.split(',').map(tag => tag.trim()).filter(Boolean)
-      : []
+  const eventTags: string[] = Array.isArray(event.tags)
+    ? event.tags.filter((tag: unknown): tag is string => typeof tag === 'string')
+    : []
   const eventOrders = orders.filter(order => order.event_id === event.id)
   const confirmedOrders = eventOrders.filter(order => order.status === 'confirmed')
   const netValueForOrder = (order: Order) => netRevenueByOrder[order.id] ?? order.total
@@ -219,7 +217,6 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
     <div className="organizer-event-view-toolbar">
       <button type="button" onClick={onBack} aria-label={i18n.t('Back to all events')} title={i18n.t('Back to all events')} className="organizer-event-view-icon-button organizer-event-view-action-button" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}><ArrowLeftIcon size={18} /></button>
       <div className="organizer-event-view-actions">
-        {event.status === 'published' && <button type="button" onClick={() => navigate('event-detail', event)} aria-label={i18n.t('Preview public event page')} title={i18n.t('Preview public page')} className="organizer-event-view-icon-button organizer-event-view-action-button" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,.04)', color: 'var(--foreground)' }}><EyeIcon size={17} /></button>}
         {canCheckIn && event.status === 'published' && <button type="button" onClick={() => setCheckInOpen(true)} aria-label={i18n.t('Check in guests')} title={i18n.t('Check in guests')} className="organizer-event-view-icon-button organizer-event-view-action-button" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,.04)', color: 'var(--foreground)' }}><QrCodeIcon size={17} /></button>}
         <button type="button" onClick={() => onEdit(event)} aria-label={i18n.t('Edit event and ticket tiers')} title={i18n.t('Edit event and ticket tiers')} className="organizer-event-view-icon-button organizer-event-view-action-button is-primary" style={{ background: 'var(--primary)', color: '#111' }}><EditIcon size={17} /></button>
       </div>
@@ -242,7 +239,7 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
         { label: i18n.t('Platform Commissions'), value: formatPrice(platformCommission), note: i18n.t('Deducted from organizer proceeds'), Icon: DollarSignIcon, color: '#c4a7ff' },
         { label: i18n.t('Agent Commissions'), value: formatPrice(agentCommission), note: i18n.t('Earned by ticket agents'), Icon: UsersIcon, color: '#7dd3fc' },
       ].map(({ label, value, note, Icon }) => <article key={label} className="organizer-event-view-stat organizer-overview-stat">
-        <span className="organizer-overview-stat-icon"><Icon size={17} strokeWidth={1.8} /></span>
+        <span className="organizer-overview-stat-icon"><Icon size={17} /></span>
         <small>{label}</small><strong>{value}</strong><span>{note}</span>
       </article>)}
     </section>

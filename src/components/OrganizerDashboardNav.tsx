@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import i18n from '../lib/i18n'
 import { LanguageSwitcher } from './LocaleContent'
+import { QPassaMark } from './QPassaMark'
 import {
   Bell,
   Building2,
@@ -8,21 +9,20 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
-  ExternalLink,
-  Eye,
   LogOut,
   Menu,
   Plus,
   Search,
+  Settings,
   ShoppingCart,
-  UserRound,
+  UsersRound,
   X,
   type LucideIcon,
 } from 'lucide-react'
 
 type NavItem = { key: string; label: string }
 type NavGroup = { label: string; keys: string[] }
-type OrganizerNotice = { id: string; title: string; body: string; read_at: string | null }
+type OrganizerNotice = { id: string; type: string; title: string; body: string; read_at: string | null; created_at: string }
 type OrganizerOption = { organizer: { id: string; name: string; logo_url?: string | null }; membership: unknown }
 
 type Props = {
@@ -181,9 +181,7 @@ export default function OrganizerDashboardNav({
         <div className="qpassa-workspace-user-wrap">
           {openPanel === 'profile' && <div className="qpassa-workspace-user-menu" role="menu">
             <p title={email}>{email || fullName || organizationName}</p>
-            <button type="button" role="menuitem" onClick={() => { closePanel(); onOpenSettings() }}><UserRoundIcon />{t('Account profile')}</button>
-            <button type="button" role="menuitem" onClick={() => { closePanel(); onNavigate('organizer-profile') }}><ExternalLink size={15} strokeWidth={1.8} />{t('Organizer profile')}</button>
-            <button type="button" role="menuitem" onClick={() => { closePanel(); onNavigate('organizer-profile') }}><Eye size={15} strokeWidth={1.8} />{t('View site')}</button>
+            <button type="button" role="menuitem" onClick={() => { closePanel(); onOpenSettings() }}><UserRoundIcon />{t('Account settings')}</button>
             <button type="button" role="menuitem" onClick={onSignOut} className="is-signout"><LogOut size={15} strokeWidth={1.8} />{t('Sign out')}</button>
           </div>}
           <button type="button" className="qpassa-workspace-user" aria-label={t('Open profile menu')} aria-expanded={openPanel === 'profile'} onClick={() => setOpenPanel(value => value === 'profile' ? null : 'profile')}>
@@ -203,7 +201,7 @@ export default function OrganizerDashboardNav({
             {isOpen ? <X size={19} strokeWidth={1.8} /> : <Menu size={19} strokeWidth={1.8} />}
           </button>
           <span className="qpassa-workspace-mobile-brand" aria-label="QPassa">
-            <span className="qpassa-workspace-mobile-brand-mark" aria-hidden="true">Q</span>
+            <QPassaMark className="qpassa-workspace-mobile-brand-mark" />
             <strong>QPassa</strong>
           </span>
         </div>
@@ -236,19 +234,18 @@ export default function OrganizerDashboardNav({
       <nav className="qpassa-workspace-mobile-nav" aria-label="Organizer dashboard shortcuts">
         {[
           { key: 'overview', label: 'Home', Icon: navIcons.overview },
-          { key: 'orders', label: 'Orders', Icon: ShoppingCart },
           { key: 'events', label: 'Events', Icon: navIcons.events },
-          { key: 'customers', label: 'Customers', Icon: navIcons.customers },
-          { key: 'profile', label: 'Profile', Icon: UserRound },
+          { key: 'orders', label: 'Orders', Icon: ShoppingCart },
+          { key: 'customers', label: 'Customers', Icon: UsersRound },
+          { key: 'settings', label: 'Settings', Icon: Settings },
         ].flatMap(item => {
-          const dashboardSection = item.key === 'profile' ? null : item.key
-          const sectionAvailable = dashboardSection === null || navItems.some(candidate => candidate.key === dashboardSection)
+          const dashboardSection = item.key
+          const sectionAvailable = navItems.some(candidate => candidate.key === dashboardSection)
           if (!sectionAvailable || !item.Icon) return []
-          const active = dashboardSection ? currentSection === dashboardSection : currentSection === 'settings'
+          const active = currentSection === dashboardSection
           return [<button key={item.key} type="button" aria-current={active ? 'page' : undefined} onClick={() => {
             closePanel()
-            if (dashboardSection) onSelectSection(dashboardSection)
-            else onOpenSettings()
+            onSelectSection(dashboardSection)
           }}>
             <item.Icon size={17} strokeWidth={1.8} aria-hidden="true" />
             {active && <span>{item.label}</span>}

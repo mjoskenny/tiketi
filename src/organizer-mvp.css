@@ -1,0 +1,477 @@
+/* Focus the organizer workspace on the first-launch workflow. */
+#root .organizer-dashboard-shell {
+  --organizer-mvp-surface: #211d1d;
+  --organizer-mvp-surface-raised: #2a2525;
+  --organizer-mvp-border: rgba(255, 255, 255, .08);
+  --organizer-mvp-muted: #aaa2a0;
+  --organizer-mvp-accent: #f2eee9;
+  background: #171515;
+}
+
+#root .organizer-dashboard-shell .organizer-dashboard-main > main > div {
+  width: min(100%, 1440px);
+  margin-inline: auto;
+  padding: 1.75rem clamp(1rem, 3vw, 2.75rem) 6rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-page {
+  gap: 1.35rem;
+}
+
+#root .organizer-dashboard-shell .organizer-dashboard-overview-heading {
+  align-items: end;
+  padding-bottom: .25rem;
+}
+
+#root .organizer-dashboard-shell .organizer-dashboard-overview-heading h3,
+#root .organizer-dashboard-shell .organizer-orders-heading h3 {
+  font-size: clamp(1.45rem, 2vw, 1.9rem);
+  letter-spacing: -.045em;
+}
+
+#root .organizer-dashboard-shell .organizer-dashboard-overview-heading p {
+  color: var(--organizer-mvp-muted);
+  font-size: .86rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-stat-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .8rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-stat {
+  min-height: 126px;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--organizer-mvp-border);
+  border-radius: 18px;
+  background: var(--organizer-mvp-surface);
+  box-shadow: none;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-stat:nth-child(4),
+#root .organizer-dashboard-shell .organizer-compliance-alert {
+  display: none !important;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-feature-grid {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .8rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-feature-left {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-next-event-banner,
+#root .organizer-dashboard-shell .organizer-overview-quick-actions,
+#root .organizer-dashboard-shell .organizer-overview-calendar-column {
+  display: none !important;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-wallet-banner {
+  display: flex !important;
+  min-height: 0;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--organizer-mvp-border);
+  border-radius: 18px;
+  background: var(--organizer-mvp-surface);
+  box-shadow: none;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-stat small {
+  font-size: .72rem;
+  color: var(--organizer-mvp-muted);
+}
+
+#root .organizer-dashboard-shell .organizer-overview-stat strong {
+  font-size: clamp(1.4rem, 2vw, 1.8rem);
+  letter-spacing: -.04em;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-bottom-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .85rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-panel,
+#root .organizer-dashboard-shell .organizer-orders-panel {
+  border: 1px solid var(--organizer-mvp-border);
+  border-radius: 18px;
+  background: var(--organizer-mvp-surface);
+  box-shadow: none;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-panel-heading {
+  padding: 1.1rem 1.15rem .85rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-panel-heading h4 {
+  font-size: .95rem;
+  letter-spacing: -.02em;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-event-list,
+#root .organizer-dashboard-shell .organizer-overview-order-list {
+  padding: 0 .55rem .55rem;
+}
+
+#root .organizer-dashboard-shell .organizer-overview-event-list > button,
+#root .organizer-dashboard-shell .organizer-overview-order-list > button {
+  min-height: 64px;
+  padding: .65rem;
+  border-radius: 12px;
+}
+
+#root .organizer-dashboard-shell .qpassa-workspace-link {
+  min-height: 42px;
+  border-radius: 11px;
+  font-size: .83rem;
+}
+
+#root .organizer-dashboard-shell .qpassa-workspace-create {
+  min-height: 40px;
+  border-radius: 12px;
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+#root .organizer-dashboard-shell .qpassa-workspace-header {
+  backdrop-filter: blur(18px);
+}
+
+#root .organizer-dashboard-shell .organizer-settings-page {
+  max-width: 960px;
+  margin-inline: auto;
+}
+
+#root .organizer-dashboard-shell .organizer-settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  padding: .35rem;
+  border: 1px solid var(--organizer-mvp-border);
+  border-radius: 14px;
+  background: var(--organizer-mvp-surface);
+}
+
+#root .organizer-dashboard-shell .organizer-settings-nav button {
+  min-height: 38px;
+  padding: .5rem .8rem;
+  border-radius: 10px;
+  font-size: .78rem;
+}
+
+#root .organizer-dashboard-shell .organizer-settings-roles,
+#root .organizer-dashboard-shell .organizer-settings-matrix,
+#root .organizer-dashboard-shell .organizer-settings-assignment,
+#root .organizer-dashboard-shell .organizer-settings-guides,
+#root .organizer-dashboard-shell .organizer-settings-security-grid > article:last-child {
+  display: none;
+}
+
+/* Admin workspace shares the organizer shell, controls, and mobile navigation. */
+#root .overflow-x-auto {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+#root .agent-dashboard-shell {
+  width: 100%;
+  max-width: 100vw;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+#root .agent-dashboard-shell main {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+#root .agent-dashboard-shell main > :not(header) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#root .agent-dashboard-shell .overflow-x-auto table {
+  min-width: 42rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+#root .organizer-dashboard-shell .overflow-x-auto,
+#root .admin-workspace-shell .overflow-x-auto,
+#root .agent-dashboard-shell .overflow-x-auto {
+  width: 100%;
+  max-width: 100%;
+}
+
+#root .admin-workspace-shell {
+  --admin-mvp-surface: #211d1d;
+  --admin-mvp-border: rgba(255, 255, 255, .08);
+  background: #171515 !important;
+}
+
+#root .admin-workspace-sidebar {
+  transform: none;
+  border-color: var(--admin-mvp-border);
+  background: rgba(33, 29, 29, .98);
+}
+
+#root .admin-workspace-brand {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+#root .admin-workspace-brand-mark {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: .65rem;
+  background: var(--primary);
+  color: #171515;
+  font-weight: 800;
+}
+
+#root .admin-workspace-brand strong,
+#root .admin-workspace-brand small { display: block; }
+#root .admin-workspace-brand strong { font-size: .8rem; }
+#root .admin-workspace-brand small { margin-top: .12rem; color: var(--muted-foreground); font-size: .58rem; }
+
+#root .admin-workspace-user {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .5rem .35rem .2rem;
+  border-top: 1px solid var(--admin-mvp-border);
+}
+
+#root .admin-workspace-header {
+  left: 15rem;
+  min-height: 3.75rem;
+  border-color: var(--admin-mvp-border);
+  background: rgba(23, 21, 21, .94);
+  color: var(--foreground);
+}
+
+#root .admin-workspace-header .qpassa-workspace-menu-button,
+#root .admin-workspace-header .qpassa-workspace-icon-button { color: var(--foreground) !important; }
+#root .admin-workspace-menu-glyph { font-size: 1rem; line-height: 1; }
+#root .admin-workspace-mobile-title { display: none; }
+#root .admin-workspace-updated { color: var(--organizer-mvp-muted); font-size: .65rem; }
+
+#root .admin-dashboard-main {
+  width: 100%;
+  min-width: 0;
+  min-height: 100vh;
+  overflow-x: clip;
+  padding: 4.1rem 0 0 15rem !important;
+}
+
+#root .admin-dashboard-content {
+  width: 100%;
+  min-width: 0;
+  max-width: 1440px;
+  margin-inline: auto;
+  box-sizing: border-box;
+  overflow-x: clip;
+  padding: 1.75rem clamp(1rem, 3vw, 2.75rem) 5.5rem;
+}
+
+#root .admin-dashboard-content .admin-stat-card,
+#root .admin-dashboard-content .admin-table-card,
+#root .admin-dashboard-content section {
+  border-color: var(--admin-mvp-border) !important;
+  border-radius: 18px !important;
+  background: var(--admin-mvp-surface) !important;
+  box-shadow: none !important;
+}
+
+#root .admin-dashboard-content .admin-stat-card { min-height: 120px; padding: 1rem 1.1rem; }
+#root .admin-dashboard-content .admin-stat-card > div:first-child { width: 2rem; height: 2rem; border-radius: .65rem; }
+#root .admin-dashboard-content .admin-table-card { width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
+#root .admin-dashboard-content .admin-table-card > div:first-child { border-color: var(--admin-mvp-border); }
+#root .admin-dashboard-content .overflow-x-auto { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto !important; overscroll-behavior-x: contain; scrollbar-color: rgba(255, 255, 255, .2) transparent; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+#root .admin-dashboard-content table { width: 100%; min-width: 68rem; border-collapse: separate; border-spacing: 0; text-align: left; }
+#root .admin-dashboard-content table thead tr { background: color-mix(in srgb, var(--foreground) 3%, var(--admin-mvp-surface)) !important; }
+#root .admin-dashboard-content table thead th {
+  padding: .75rem .75rem;
+  border-top: 1px solid var(--admin-mvp-border);
+  border-bottom: 1px solid var(--admin-mvp-border);
+  color: var(--muted-foreground);
+  font-size: .58rem;
+  font-weight: 750;
+  letter-spacing: .075em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#root .admin-dashboard-content table thead th:first-child,
+#root .admin-dashboard-content table tbody td:first-child { padding-left: 1rem; }
+#root .admin-dashboard-content table thead th:last-child,
+#root .admin-dashboard-content table tbody td:last-child { padding-right: 1rem; }
+#root .admin-dashboard-content table tbody tr { background: var(--admin-mvp-surface); transition: background .14s ease; }
+#root .admin-dashboard-content table tbody tr:hover { background: color-mix(in srgb, var(--primary) 5%, var(--admin-mvp-surface)); }
+#root .admin-dashboard-content table tbody td {
+  max-width: 16rem;
+  padding: .76rem .75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--admin-mvp-border) 85%, transparent);
+  color: var(--foreground);
+  font-size: .68rem;
+  vertical-align: middle;
+}
+#root .admin-dashboard-content table tbody tr:last-child td { border-bottom: 0; }
+#root .admin-dashboard-content input:not([type="checkbox"]),
+#root .admin-dashboard-content select,
+#root .admin-dashboard-content textarea { border-radius: .7rem; }
+
+@media (max-width: 767px) {
+  #root .admin-workspace-sidebar { transform: translateX(calc(-100% - 1rem)); }
+  #root .admin-workspace-sidebar.is-open { transform: translateX(0); }
+  #root .admin-workspace-header { left: 0; min-height: 3.8rem; }
+  #root .admin-workspace-header .qpassa-workspace-menu-button { display: grid; }
+  #root .admin-workspace-mobile-title { display: block; min-width: 0; }
+  #root .admin-workspace-mobile-title strong,
+  #root .admin-workspace-mobile-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #root .admin-workspace-mobile-title strong { font-size: .75rem; }
+  #root .admin-workspace-mobile-title small { color: var(--organizer-mvp-muted); font-size: .55rem; }
+  #root .admin-workspace-updated,
+  #root .admin-workspace-header .locale-switcher { display: none; }
+  #root .admin-dashboard-main { padding: 3.8rem 0 0 !important; }
+  #root .admin-dashboard-content { width: 100%; max-width: 100vw; padding: 1.1rem .8rem 7rem; }
+  #root .admin-dashboard-content > *,
+  #root .admin-dashboard-content .grid,
+  #root .admin-dashboard-content .space-y-5,
+  #root .admin-dashboard-content .space-y-6 { min-width: 0; max-width: 100%; }
+  #root .admin-dashboard-content .admin-table-card { border-radius: 15px !important; }
+  #root .admin-dashboard-content .admin-table-card > div:first-child { padding-inline: .9rem; }
+  #root .admin-dashboard-content table { min-width: 42rem; }
+  #root .admin-dashboard-content table thead th { padding: .65rem .6rem; }
+  #root .admin-dashboard-content table tbody td { max-width: 12rem; padding: .68rem .6rem; }
+  #root .admin-dashboard-content .mb-6.flex.flex-wrap { align-items: flex-start; }
+  #root .admin-dashboard-content .mb-6.flex.flex-wrap > div:last-child { width: 100%; justify-content: space-between; }
+  #root .admin-workspace-mobile-nav {
+    right: 50%;
+    bottom: max(.55rem, env(safe-area-inset-bottom));
+    display: flex;
+    width: min(calc(100vw - 1.5rem), 29rem);
+    height: 3.55rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: .15rem;
+    padding: .3rem .45rem;
+    transform: translateX(50%);
+    border: 1px solid rgba(255, 255, 255, .14);
+    border-radius: 999px;
+    background: rgba(35, 40, 50, .78);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .09);
+    -webkit-backdrop-filter: blur(20px) saturate(145%);
+    backdrop-filter: blur(20px) saturate(145%);
+  }
+  #root .admin-workspace-mobile-nav > button {
+    min-width: 0;
+    height: 2.8rem;
+    flex: 1 1 0;
+    flex-direction: row;
+    gap: .38rem;
+    padding: .35rem;
+    border-radius: 999px !important;
+    color: #b0b7c3 !important;
+    box-shadow: none !important;
+    transition: flex-grow .2s ease, color .18s ease, background-color .18s ease;
+  }
+  #root .admin-workspace-mobile-nav > button > svg { width: 1.15rem; height: 1.15rem; flex: 0 0 auto; }
+  #root .admin-workspace-mobile-nav > button > span { overflow: hidden; color: inherit; font-size: .68rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+  #root .admin-workspace-mobile-nav > button[aria-current="page"] { flex: 0 0 auto; min-width: 5.2rem; padding-inline: .85rem; background: #3478ee !important; color: #fff !important; }
+  #root .admin-workspace-mobile-nav > button:not([aria-current="page"]):hover { background: rgba(255, 255, 255, .08) !important; color: #fff !important; }
+}
+
+@media (max-width: 380px) {
+  #root .admin-workspace-mobile-nav > button[aria-current="page"] { min-width: 4.7rem; padding-inline: .65rem; }
+  #root .admin-workspace-mobile-nav > button > span { font-size: .63rem; }
+}
+
+@media (max-width: 767px) {
+  #root :is(.organizer-dashboard-shell, .agent-dashboard-shell, .admin-workspace-shell) {
+    width: 100%;
+    max-width: 100vw;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  #root :is(.organizer-dashboard-shell, .agent-dashboard-shell, .admin-workspace-shell) :is(main, main > div, main > section, .organizer-event-view-page, .organizer-event-view-panel, .admin-table-card, .rounded-2xl, .rounded-xl, .grid, [class*="space-y-"]) {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  #root :is(.organizer-dashboard-shell, .agent-dashboard-shell, .admin-workspace-shell) .grid > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #root :is(.organizer-dashboard-shell, .agent-dashboard-shell, .admin-workspace-shell) :is(.organizer-overview-stat, .organizer-overview-panel, .organizer-orders-panel, .organizer-event-view-stat, .organizer-event-view-panel, .organizer-event-view-tier, .admin-stat-card, .admin-table-card, .dashboard-stat-card) {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  #root :is(.organizer-dashboard-shell, .agent-dashboard-shell, .admin-workspace-shell) :is(.organizer-event-view-detail, .organizer-event-view-toolbar, .organizer-event-view-actions) {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  #root .agent-dashboard-shell main > .flex-1.overflow-auto {
+    width: 100%;
+    overflow-x: hidden;
+    padding: 1rem .8rem 6rem;
+  }
+
+  #root .agent-dashboard-shell .min-w-\[420px\] { min-width: 0; max-width: 100%; }
+
+  #root .organizer-event-view-page { padding-inline: .75rem; }
+  #root .organizer-event-view-hero { min-height: 220px; }
+  #root .organizer-event-view-panel { padding: 1rem; }
+}
+
+@media (max-width: 760px) {
+  #root .organizer-dashboard-shell .organizer-dashboard-main > main > div {
+    padding: 1.15rem 1rem 6rem;
+  }
+
+  #root .organizer-dashboard-shell .organizer-overview-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #root .organizer-dashboard-shell .organizer-overview-bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #root .organizer-dashboard-shell .organizer-overview-stat {
+    min-height: 112px;
+    padding: .85rem;
+    border-radius: 15px;
+  }
+
+  #root .organizer-dashboard-shell .organizer-dashboard-overview-heading {
+    align-items: flex-start;
+  }
+
+  #root .organizer-dashboard-shell .qpassa-workspace-search,
+  #root .organizer-dashboard-shell .qpassa-workspace-icon-button[title^="Switch to"] {
+    display: none;
+  }
+}

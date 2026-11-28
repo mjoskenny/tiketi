@@ -80,6 +80,7 @@ export type AgentAssignment = {
   event_id: string
   ticket_tier_ids: string[]
   allow_all_ticket_types: boolean
+  can_validate?: boolean
   commission_rate: number
   ticket_limit: number | null
   sales_limit: number | null

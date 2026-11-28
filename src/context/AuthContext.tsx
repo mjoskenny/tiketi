@@ -16,6 +16,7 @@ type AuthState = {
   loading: boolean        // initial auth check in progress
   profileLoading: boolean // profile fetch in progress
   isOrganizer: boolean
+  isPlatformAdmin: boolean
   refreshProfile: () => Promise<void>
 }
 
@@ -32,14 +33,9 @@ const AuthContext = createContext<AuthState>({
   loading: true,
   profileLoading: true,
   isOrganizer: false,
+  isPlatformAdmin: false,
   refreshProfile: async () => {},
 })
-
-function isOrganizerUser(user: User | null, profile: Profile | null): boolean {
-  if (profile?.role === 'organizer') return true
-  if (user?.user_metadata?.role === 'organizer' && user.user_metadata?.intent === 'organizer') return true
-  return false
-}
 
 function syntheticProfile(user: User, role: Profile['role']): Profile {
   return {
@@ -57,117 +53,11 @@ function syntheticProfile(user: User, role: Profile['role']): Profile {
   }
 }
 
-function resolvedRole(user: User): Profile['role'] {
-  const meta = user.user_metadata ?? {}
-  const email = user.email?.toLowerCase() ?? ''
-
-  if (email === 'mjoskenny@gmail.com') {
-    return 'admin'
-  }
-
-  if (meta.role === 'admin') {
-    return 'admin'
-  }
-
-  if (meta.role === 'organizer' || meta.intent === 'organizer') {
-    return 'organizer'
-  }
-
-  return 'customer'
-}
-
-function fallbackOrganizer(user: User): Organizer {
-  const name = user.user_metadata?.full_name?.trim() || user.email?.split('@')[0] || 'Organizer'
-  return {
-    id: user.id,
-    user_id: user.id,
-    name,
-    description: null,
-    logo_url: null,
-    website: null,
-    phone: null,
-    city: 'Bujumbura',
-    verified: false,
-    subscription_tier: 'free',
-    created_at: new Date().toISOString(),
-  }
-}
-
-const organizerAccountLoads = new Map<string, Promise<Organizer | null>>()
-
-function ensureOrganizerAccount(user: User): Promise<Organizer | null> {
-  const inFlight = organizerAccountLoads.get(user.id)
-  if (inFlight) return inFlight
-
-  const load = loadOrCreateOrganizerAccount(user).finally(() => {
-    if (organizerAccountLoads.get(user.id) === load) organizerAccountLoads.delete(user.id)
-  })
-  organizerAccountLoads.set(user.id, load)
-  return load
-}
-
-async function loadOrCreateOrganizerAccount(user: User): Promise<Organizer | null> {
-  const profileImage = user.user_metadata?.profile_image ?? user.user_metadata?.avatar_url ?? null
-
-  const { data: existingOrganizers, error: organizerLookupError } = await supabase
-    .from('organizers')
-    .select('*, profiles!organizers_user_id_fkey(id, full_name, username, profile_image, avatar_url, cover_image, email)')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: true })
-    .order('id', { ascending: true })
-
-  // Older accounts can have duplicate organizer rows. maybeSingle() fails for
-  // those accounts, which used to make every reload create another empty row.
-  // Reuse the organizer that owns the most saved events, then choose the oldest
-  // row deterministically when there is no event history to distinguish them.
-  if (!organizerLookupError && existingOrganizers?.length) {
-    if (existingOrganizers.length === 1) return existingOrganizers[0]
-
-    const { data: savedEvents, error: eventLookupError } = await supabase
-      .from('events')
-      .select('organizer_id')
-      .in('organizer_id', existingOrganizers.map(existing => existing.id))
-    const eventCountByOrganizer = new Map<string, number>()
-    if (!eventLookupError) {
-      for (const event of savedEvents ?? []) {
-        eventCountByOrganizer.set(event.organizer_id, (eventCountByOrganizer.get(event.organizer_id) ?? 0) + 1)
-      }
-    }
-
-    existingOrganizers.sort((left, right) =>
-      (eventCountByOrganizer.get(right.id) ?? 0) - (eventCountByOrganizer.get(left.id) ?? 0)
-      || new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
-      || left.id.localeCompare(right.id),
-    )
-    return existingOrganizers[0]
-  }
-
-  // Never create a new organizer if the lookup failed; that can orphan saved
-  // events by assigning future sessions to a different organizer ID.
-  if (organizerLookupError) {
-    console.error('Unable to load the existing organizer account', organizerLookupError)
-    return fallbackOrganizer(user)
-  }
-
-  const name = user.user_metadata?.full_name?.trim() || user.email?.split('@')[0] || 'Organizer'
-  const { data: created } = await supabase
-    .from('organizers')
-    .insert({ user_id: user.id, name, logo_url: profileImage })
-    .select('*, profiles!organizers_user_id_fkey(id, full_name, username, profile_image, avatar_url, cover_image, email)').single()
-
-  if (!created) return fallbackOrganizer(user)
-
-  await Promise.allSettled([
-    supabase.from('subscriptions').insert({ organizer_id: created.id, tier: 'free', status: 'active', price: 0 }),
-  ])
-
-  return created
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
   const [organizer, setOrganizer] = useState<Organizer | null>(null)
   const [organizerOptions, setOrganizerOptions] = useState<Array<{ organizer: Organizer; membership: TeamMembership | null }>>([])
   const [teamMembership, setTeamMembership] = useState<TeamMembership | null>(null)
@@ -177,9 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileLoading, setProfileLoading] = useState(true)
   const profileLoadUserId = useRef<string | null>(null)
 
-  const isOrganizer = teamMembership
-    ? teamMembership.status === 'active'
-    : isOrganizerUser(user, profile)
+  const isOrganizer = Boolean(organizer)
 
   const doLoadProfile = async (cachedUser: User) => {
     setProfileLoading(true)
@@ -191,26 +79,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Update user state with fresh server data
       setUser(verified)
 
-      const role = resolvedRole(verified)
+      let role: Profile['role'] = 'customer'
+      const { data: adminCheck, error: adminCheckError } = await supabase.rpc('is_platform_admin')
+      const admin = !adminCheckError && adminCheck === true
+      setIsPlatformAdmin(admin)
+      if (admin) role = 'admin'
 
-      const [{ data: memberships }, { data: ownedOrganizers }] = await Promise.all([
-        supabase.from('organizer_members')
-          .select('*, organizer_roles(*), organizers(*, profiles!organizers_user_id_fkey(id, full_name, username, profile_image, avatar_url, cover_image, email))')
-          .eq('user_id', verified.id)
-          .in('status', ['pending', 'active'])
-          .order('created_at', { ascending: true }),
-        supabase.from('organizers')
-          .select('*, profiles!organizers_user_id_fkey(id, full_name, username, profile_image, avatar_url, cover_image, email)')
-          .eq('user_id', verified.id)
-          .order('created_at', { ascending: true }),
-      ])
+      const { data: ownedOrganizers } = await supabase.from('organizers')
+        .select('*, profiles!organizers_user_id_fkey(id, full_name, username, profile_image, avatar_url, cover_image, email)')
+        .eq('user_id', verified.id)
+        .order('created_at', { ascending: true })
+      const approvedOrganizers = (ownedOrganizers ?? []).filter(item => item.account_status === 'approved')
+      if (!admin && approvedOrganizers.length > 0) role = 'organizer'
 
-      const [{ data: invitations }, { data: assignments }] = await Promise.all([
-        supabase.from('agent_invitations').select('*, organizers(*)').eq('user_id', verified.id).eq('status', 'pending').order('created_at', { ascending: false }),
-        supabase.from('agent_assignments').select('*, events(*, ticket_tiers(*)), organizers(*)').eq('user_id', verified.id).eq('status', 'active').order('created_at', { ascending: false }),
-      ])
-      setAgentInvitations((invitations ?? []) as AgentInvitation[])
-      setAgentAssignments((assignments ?? []) as AgentAssignment[])
+      // The MVP has no organizer team or agent role access.
+      setAgentInvitations([])
+      setAgentAssignments([])
 
       // Try to fetch DB profile
       const { data: prof } = await supabase
@@ -221,40 +105,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       let resolvedProfile: Profile
       if (prof) {
-        const finalRole: Profile['role'] = prof.role ?? role
-        resolvedProfile = { ...prof, role: finalRole }
+        resolvedProfile = { ...prof, role }
       } else {
         resolvedProfile = syntheticProfile(verified, role)
       }
       setProfile(resolvedProfile)
 
-      const membershipChoices = (memberships ?? []).flatMap(membership => {
-        const joinedOrganizer = membership.organizer ?? membership.organizers
-        return joinedOrganizer ? [{ organizer: joinedOrganizer as Organizer, membership: { ...membership, organizer: joinedOrganizer } as TeamMembership }] : []
-      })
-      const availableOrganizers = (ownedOrganizers ?? []).map(item => ({ organizer: item as Organizer, membership: null as TeamMembership | null }))
+      const availableOrganizers = approvedOrganizers.map(item => ({ organizer: item as Organizer, membership: null as TeamMembership | null }))
 
       let defaultOrganizer = availableOrganizers[0]?.organizer ?? null
-      if (!defaultOrganizer && resolvedProfile.role === 'organizer') {
-        const ensuredOrganizer = await ensureOrganizerAccount(verified)
-        if (ensuredOrganizer) {
-          if (!availableOrganizers.some(item => item.organizer.id === ensuredOrganizer.id)) availableOrganizers.unshift({ organizer: ensuredOrganizer, membership: null })
-          defaultOrganizer = ensuredOrganizer
-        }
-      }
       const savedOrganizerId = window.localStorage.getItem('qpassa-active-organizer')
       const selectedChoice = availableOrganizers.find(item => item.organizer.id === savedOrganizerId)
         ?? availableOrganizers.find(item => item.organizer.id === defaultOrganizer?.id)
         ?? availableOrganizers[0]
-        ?? membershipChoices.find(choice => choice.membership.status === 'active')
-        ?? membershipChoices[0]
+        ?? null
       setOrganizerOptions(availableOrganizers)
       setOrganizer(selectedChoice?.organizer ?? null)
-      setTeamMembership(selectedChoice?.membership ?? null)
+      setTeamMembership(null)
     } catch {
       // Network or DB failure — still show user as logged in using cached user metadata
-      const role = resolvedRole(cachedUser)
-      setProfile(syntheticProfile(cachedUser, role))
+      setIsPlatformAdmin(false)
+      setProfile(syntheticProfile(cachedUser, 'customer'))
     } finally {
       setProfileLoading(false)
     }
@@ -298,6 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profileLoadUserId.current = null
         setUser(null)
         setProfile(null)
+        setIsPlatformAdmin(false)
         setOrganizer(null)
         setOrganizerOptions([])
         setTeamMembership(null)
@@ -325,9 +197,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         filter: `id=eq.${user.id}`,
       }, payload => {
         setProfile(current => ({
-          ...(current ?? syntheticProfile(user, resolvedRole(user))),
+          ...(current ?? syntheticProfile(user, isPlatformAdmin ? 'admin' : 'customer')),
           ...payload.new,
-          role: payload.new.role ?? current?.role ?? resolvedRole(user),
+          role: current?.role ?? (isPlatformAdmin ? 'admin' : 'customer'),
         }))
       })
       .subscribe()
@@ -335,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [user?.id])
+  }, [user?.id, isPlatformAdmin])
 
   useEffect(() => {
     if (!user?.id || !teamMembership?.organizer_id) return
@@ -362,7 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id, teamMembership?.organizer_id])
 
   return (
-    <AuthContext.Provider value={{ user, session, profile, organizer, organizerOptions, switchOrganizer, teamMembership, agentInvitations, agentAssignments, loading, profileLoading, isOrganizer, refreshProfile }}>
+    <AuthContext.Provider value={{ user, session, profile, organizer, organizerOptions, switchOrganizer, teamMembership, agentInvitations, agentAssignments, loading, profileLoading, isOrganizer, isPlatformAdmin, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   )
@@ -373,8 +245,6 @@ async function handleNewUser(user: User) {
     const { data: existing } = await supabase
       .from('profiles').select('id, role').eq('id', user.id).single()
 
-    const role = resolvedRole(user)
-
     if (existing) return
 
     await supabase.from('profiles').upsert({
@@ -382,10 +252,9 @@ async function handleNewUser(user: User) {
       email: user.email,
       full_name: user.user_metadata?.full_name ?? user.email?.split('@')[0],
       avatar_url: user.user_metadata?.profile_image ?? user.user_metadata?.avatar_url ?? null,
-      role,
+      role: 'customer',
     }, { onConflict: 'id' })
 
-    if (role === 'organizer') await ensureOrganizerAccount(user)
   } catch { /* DB tables may not exist yet */ }
 }
 

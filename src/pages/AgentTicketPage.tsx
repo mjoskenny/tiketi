@@ -200,7 +200,7 @@ export default function AgentTicketPage({ data, navigate }: Props) {
             </button>
           ))}
         </nav>
-        <div className="border-t p-4" style={{ borderColor: 'rgba(255,255,255,0.09)' }}><button type="button" onClick={() => navigate('home')} aria-label="Back to site" title="Back to site" className="mx-auto flex h-10 w-10 items-center justify-center rounded-full" style={{ color: 'var(--muted-foreground)' }}><ArrowLeftIcon size={18} /></button></div>
+        <div className="border-t p-4" style={{ borderColor: 'rgba(255,255,255,0.09)' }}><button type="button" onClick={() => navigate('agent-dashboard')} aria-label="Back to dashboard" title="Back to dashboard" className="mx-auto flex h-10 w-10 items-center justify-center rounded-full" style={{ color: 'var(--muted-foreground)' }}><ArrowLeftIcon size={18} /></button></div>
       </aside>
       {sidebarOpen && <button type="button" aria-label="Close sidebar" className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setSidebarOpen(false)} />}
       <main className="min-h-screen min-w-0 flex-1 lg:pl-64">
