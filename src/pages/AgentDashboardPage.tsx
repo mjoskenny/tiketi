@@ -552,7 +552,7 @@ export default function AgentDashboardPage({ navigate }: { navigate: (page: stri
 
   const handleSignOut = async () => {
     await signOut()
-    navigate('home')
+    navigate('auth-organizer')
   }
 
   const openNotification = async (notification: AgentNotification) => {
@@ -602,7 +602,7 @@ export default function AgentDashboardPage({ navigate }: { navigate: (page: stri
     return (
       <main className="min-h-screen px-4 py-10" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
         <div className="mx-auto max-w-2xl">
-          <button type="button" onClick={() => navigate('home')} aria-label="Back to QPassa" title="Back to QPassa" className="mb-8 flex h-10 w-10 items-center justify-center rounded-full" style={{ color: 'var(--muted-foreground)' }}><ArrowLeftIcon size={18} /></button>
+          <button type="button" onClick={() => navigate('agent-dashboard')} aria-label="Back to dashboard" title="Back to dashboard" className="mb-8 flex h-10 w-10 items-center justify-center rounded-full" style={{ color: 'var(--muted-foreground)' }}><ArrowLeftIcon size={18} /></button>
           <h1 className="text-4xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>Agent invitations</h1>
           <p className="mt-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>Choose whether to accept each assigned sales opportunity.</p>
           {agentInvitations.map(invitation => (
@@ -630,7 +630,7 @@ export default function AgentDashboardPage({ navigate }: { navigate: (page: stri
           <p className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: 'var(--primary)' }}>System status</p>
           <h1 className="mt-3 text-4xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>No active agent assignments</h1>
           <p className="mt-3 text-sm leading-6" style={{ color: 'var(--muted-foreground)' }}>This account is active, but no organizer has assigned event inventory for sales yet.</p>
-          <button type="button" onClick={() => navigate('home')} aria-label="Back to QPassa" title="Back to QPassa" className="mt-6 flex h-12 w-12 items-center justify-center rounded-full" style={{ background: 'var(--primary)', color: '#000' }}><ArrowLeftIcon size={20} /></button>
+          <button type="button" onClick={() => navigate('agent-dashboard')} aria-label="Back to dashboard" title="Back to dashboard" className="mt-6 flex h-12 w-12 items-center justify-center rounded-full" style={{ background: 'var(--primary)', color: '#000' }}><ArrowLeftIcon size={20} /></button>
         </div>
       </main>
     )
@@ -675,7 +675,7 @@ export default function AgentDashboardPage({ navigate }: { navigate: (page: stri
         </nav>
 
         <div className="space-y-2 border-t p-4" style={{ borderColor: 'rgba(255,255,255,0.09)' }}>
-          <button type="button" onClick={() => navigate('home')} aria-label="Back to site" title="Back to site" className="mx-auto flex h-10 w-10 items-center justify-center rounded-full" style={{ color: 'var(--muted-foreground)' }}>
+          <button type="button" onClick={() => navigate('agent-dashboard')} aria-label="Back to dashboard" title="Back to dashboard" className="mx-auto flex h-10 w-10 items-center justify-center rounded-full" style={{ color: 'var(--muted-foreground)' }}>
             <ArrowLeftIcon size={18} />
           </button>
         </div>
@@ -701,7 +701,7 @@ export default function AgentDashboardPage({ navigate }: { navigate: (page: stri
             <button type="button" onClick={() => void loadAgentData()} disabled={loading} aria-label="Refresh agent dashboard" title="Refresh dashboard" className="flex h-9 w-9 items-center justify-center rounded-xl border disabled:cursor-wait disabled:opacity-50" style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--foreground)' }}>
               <RefreshIcon size={16} className={loading ? 'animate-spin' : ''} />
             </button>
-            <button onClick={() => navigate('home')} className="flex items-center gap-2 rounded-xl border px-2 py-2 text-xs font-bold sm:px-3" style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--foreground)' }}>
+            <button onClick={() => navigate('agent-dashboard')} className="flex items-center gap-2 rounded-xl border px-2 py-2 text-xs font-bold sm:px-3" style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--foreground)' }}>
               <EyeIcon size={14} /><span className="hidden sm:inline">View site</span>
             </button>
             {utilityPopup && <button className="fixed inset-0 z-10 cursor-default" aria-label="Close popup" onClick={() => setUtilityPopup(null)} />}
@@ -730,7 +730,7 @@ export default function AgentDashboardPage({ navigate }: { navigate: (page: stri
                 <div className="absolute right-0 top-11 w-56 rounded-2xl border p-2 shadow-2xl" style={{ background: '#171918', borderColor: 'rgba(255,255,255,0.12)' }}>
                   <p className="px-3 py-2 text-xs font-semibold" style={{ color: 'var(--muted-foreground)' }}>{profile?.full_name || user?.email || 'Agent'}</p>
                   <button onClick={() => { setUtilityPopup(null); setTab('profile') }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:bg-white/5"><UserIcon size={14} /> Agent profile</button>
-                  <button onClick={() => { setUtilityPopup(null); navigate('home') }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:bg-white/5"><EyeIcon size={14} /> View site</button>
+                  <button onClick={() => { setUtilityPopup(null); navigate('agent-dashboard') }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:bg-white/5"><EyeIcon size={14} /> Agent dashboard</button>
                   <button onClick={() => void handleSignOut()} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold hover:bg-white/5" style={{ color: '#f87171' }}><ArrowLeftIcon size={14} /> Sign out</button>
                 </div>
               )}
@@ -1107,8 +1107,8 @@ export default function AgentDashboardPage({ navigate }: { navigate: (page: stri
                       <p className="mt-2 text-xl font-black">{user?.email ?? 'agent@qpassa.app'}</p>
                     </div>
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => navigate('home')} aria-label="Back to QPassa" title="Back to QPassa" className="flex h-12 w-12 items-center justify-center rounded-full" style={{ background: 'var(--muted)', color: 'var(--foreground)' }}><ArrowLeftIcon size={18} /></button>
-                      <button onClick={() => navigate('auth-customer')} className="flex-1 rounded-xl px-4 py-3 text-sm font-bold" style={{ background: 'var(--primary)', color: '#000' }}>Edit profile</button>
+                      <button type="button" onClick={() => navigate('agent-dashboard')} aria-label="Back to dashboard" title="Back to dashboard" className="flex h-12 w-12 items-center justify-center rounded-full" style={{ background: 'var(--muted)', color: 'var(--foreground)' }}><ArrowLeftIcon size={18} /></button>
+                      <button onClick={() => navigate('agent-dashboard')} className="flex-1 rounded-xl px-4 py-3 text-sm font-bold" style={{ background: 'var(--primary)', color: '#000' }}>Agent dashboard</button>
                     </div>
                   </div>
                 </div>

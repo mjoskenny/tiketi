@@ -15,12 +15,12 @@ export const supabase = createClient(
 
 export type UserRole = 'customer' | 'organizer' | 'admin'
 
-export async function signInWithGoogle(intent: 'customer' | 'organizer') {
+export async function signInWithGoogle(redirectTo = `${window.location.origin}/`) {
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: `${window.location.origin}?intent=${intent}`,
-      queryParams: { access_type: 'offline', prompt: 'consent' },
+      redirectTo,
+      queryParams: { prompt: 'select_account' },
     },
   })
   if (error) throw error
@@ -31,30 +31,23 @@ export async function signOut() {
   if (error) throw error
 }
 
-export async function signInWithEmail(email: string, password: string) {
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+export async function signInWithEmailPassword(email: string, password: string) {
+  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
   if (error) throw error
   return data
 }
 
-export async function signUpWithEmail(email: string, password: string, fullName: string, intent: 'customer' | 'organizer') {
+export async function signUpWithEmailPassword(email: string, password: string, fullName: string, emailRedirectTo = window.location.origin + '/', ageConfirmed = false) {
   const { data, error } = await supabase.auth.signUp({
-    email,
+    email: email.trim().toLowerCase(),
     password,
     options: {
-      data: { full_name: fullName, intent, role: intent },
-      emailRedirectTo: `${window.location.origin}?intent=${intent}`,
+      emailRedirectTo,
+        data: { full_name: fullName.trim(), intent: 'customer', role: 'customer', qpassa_age_confirmed: ageConfirmed, qpassa_age_confirmed_at: ageConfirmed ? new Date().toISOString() : null },
     },
   })
   if (error) throw error
   return data
-}
-
-export async function resetPassword(email: string) {
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${window.location.origin}?reset=1`,
-  })
-  if (error) throw error
 }
 
 export async function getCurrentProfile() {

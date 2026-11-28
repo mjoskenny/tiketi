@@ -6,6 +6,7 @@ import { signOut, supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/supabasePagination'
 import { useAuth } from '../context/AuthContext'
 import { formatPrice } from '../data/events'
+import { EVENT_CATEGORIES } from '../lib/eventCategories'
 import { ArrowRightIcon, BarChartIcon, BellIcon, CalendarIcon, ClipboardIcon, UsersIcon, UserIcon, KeyIcon, TagIcon, DollarSignIcon, TicketIcon, TrendingUpIcon, CheckIcon, EyeIcon, EditIcon, TrashIcon, XIcon } from '../components/Icon'
 import type { Event, Order, Customer, Transaction, OrganizerWithdrawal, OrganizerMember, OrganizerRole, Subscription, Ticket, AgentAssignment } from '../lib/types'
 import { FEATURES } from '../lib/features'
@@ -51,23 +52,19 @@ const NAV_ICONS: Record<Section, LucideIcon> = {
 
 const NAV: { key: Section; label: string }[] = [
   { key: 'overview', label: t('Overview') },
-  { key: 'analytics', label: t('Analytics') },
   { key: 'events', label: t('Events') },
   { key: 'orders', label: t('Orders') },
   { key: 'customers', label: t('Customers') },
-  { key: 'followers', label: t('Followers') },
-  { key: 'members', label: t('Members') },
+  { key: 'notifications', label: t('Notifications') },
   { key: 'settings', label: t('Settings') },
-  { key: 'transactions', label: t('Transactions') },
-  { key: 'payouts', label: t('Wallet') },
-  ...(FEATURES.refunds ? [{ key: 'refunds' as Section, label: t('Refund requests') }] : []),
 ]
 
 const NAV_GROUPS: { label: string; keys: Section[] }[] = [
-  { label: t('Dashboard'), keys: ['overview', 'events', 'members', 'analytics', 'orders', 'customers', 'followers'] },
-  { label: t('Finance'), keys: ['payouts', 'transactions', 'refunds'] },
+  { label: t('Dashboard'), keys: ['overview', 'events', 'orders', 'customers', 'notifications'] },
   { label: '', keys: ['settings'] },
 ]
+
+const MVP_ORGANIZER_SECTIONS = new Set<Section>(['overview', 'events', 'orders', 'customers', 'notifications', 'settings'])
 
 const SECTION_PATHS: Record<Section, string> = {
   overview: '/dashboard/overview',
@@ -88,14 +85,18 @@ const SECTION_PATHS: Record<Section, string> = {
 function sectionFromPath(pathname: string): Section {
   const normalizedPath = pathname.split('?')[0].replace(/\/$/, '') || '/'
   const exactMatch = Object.entries(SECTION_PATHS).find(([, path]) => path === normalizedPath)
-  if (exactMatch) return exactMatch[0] as Section
+  if (exactMatch) {
+    const section = exactMatch[0] as Section
+    return FEATURES.mvpLaunch && !MVP_ORGANIZER_SECTIONS.has(section) ? 'overview' : section
+  }
   const pathParts = normalizedPath.split('/').filter(Boolean)
   if (pathParts[0] === 'dashboard' && pathParts[1] === 'events') return 'events'
   const slug = pathParts[pathParts.length - 1]
   const legacyFinanceRoutes: Record<string, Section> = { transactions: 'transactions', payouts: 'payouts', roles: 'settings' }
   if (slug && legacyFinanceRoutes[slug]) return legacyFinanceRoutes[slug]
   const match = Object.entries(SECTION_PATHS).find(([, path]) => path.split('/').pop() === slug)
-  return (match?.[0] as Section | undefined) ?? 'overview'
+  const section = (match?.[0] as Section | undefined) ?? 'overview'
+  return FEATURES.mvpLaunch && !MVP_ORGANIZER_SECTIONS.has(section) ? 'overview' : section
 }
 
 function eventIdFromPath(pathname: string) {
@@ -112,6 +113,11 @@ function eventWizardIdFromPath(pathname: string) {
 
 function localDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function localDateStart(value: string) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(year, month - 1, day)
 }
 
 const overviewCalendarWeekdays = Array.from({ length: 7 }, (_, index) => formatLocaleDate(new Date(2024, 0, index + 7), { weekday: 'short' }).replace(/\./g, '').toUpperCase())
@@ -326,9 +332,6 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
   const [organizerSettingsTab, setOrganizerSettingsTab] = useState<OrganizerSettingsTab>('roles')
   const [organizerSettingsPreferences, setOrganizerSettingsPreferences] = useState<Record<string, boolean>>({ email_notifications: true, event_reminders: true, promotions: false, nearby_events: true })
   const [organizerPreferenceSaving, setOrganizerPreferenceSaving] = useState<string | null>(null)
-  const [securityPassword, setSecurityPassword] = useState({ password: '', confirm: '' })
-  const [securityPasswordSaving, setSecurityPasswordSaving] = useState(false)
-  const [securityNotice, setSecurityNotice] = useState('')
   const [organizerDetailsDraft, setOrganizerDetailsDraft] = useState({ name: organizer?.name ?? '', city: organizer?.city ?? '', website: organizer?.website ?? '', phone: organizer?.phone ?? '' })
   const [organizerDetailsSaving, setOrganizerDetailsSaving] = useState(false)
   const [organizerDetailsNotice, setOrganizerDetailsNotice] = useState('')
@@ -402,6 +405,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
   }, [])
 
   const selectSection = (nextSection: Section) => {
+    if (FEATURES.mvpLaunch && !MVP_ORGANIZER_SECTIONS.has(nextSection)) nextSection = 'overview'
     if (!canAccessSection(nextSection)) return
     setSection(nextSection)
     setEventViewId(null)
@@ -549,19 +553,6 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
     setOrganizerPreferenceSaving(null)
   }
 
-  const updateAccountPassword = async () => {
-    setSecurityNotice('')
-    setActionError('')
-    if (securityPassword.password.length < 8) { setActionError(t('Choose a password with at least 8 characters.')); return }
-    if (securityPassword.password !== securityPassword.confirm) { setActionError(t('The passwords do not match.')); return }
-    setSecurityPasswordSaving(true)
-    const { error } = await supabase.auth.updateUser({ password: securityPassword.password })
-    setSecurityPasswordSaving(false)
-    if (error) { setActionError(error.message); return }
-    setSecurityPassword({ password: '', confirm: '' })
-    setSecurityNotice(t('Your password has been updated.'))
-  }
-
   const saveOrganizerDetails = async () => {
     if (!organizer?.id || !isOwner) return
     const name = organizerDetailsDraft.name.trim()
@@ -587,7 +578,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
     setDashboardLoadError(false)
     try {
     const [ev, ord, cust, mem, rol, sub, txn, tickets, agentSales, assignments, refunds, payoutRequests, commissionRows] = await Promise.all([
-      fetchAllRows((from, to) => supabase.from('events').select('*, tags, ticket_tiers(id, event_id, name, price, description, ticket_type, consumable_amount, extra_info, expires_at, group_size, quantity, sold, created_at)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)),
+      fetchAllRows((from, to) => supabase.from('events').select('*, tags, ticket_tiers(id, event_id, name, price, description, ticket_type, consumable_amount, extra_info, expires_at, group_size, quantity, sold, created_at)').eq('organizer_id', orgId).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to)),
       fetchAllRows((from, to) => supabase.from('orders').select('*, events(title), profiles(full_name, email)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)),
       fetchAllRows((from, to) => supabase.from('customers').select('*').eq('organizer_id', orgId).order('total_spent', { ascending: false }).range(from, to)),
       supabase.from('organizer_members').select('*, profiles(full_name, email, username, profile_image, avatar_url), organizer_roles(name)').eq('organizer_id', orgId),
@@ -624,7 +615,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
     })
     setEvents(ev as Event[])
     setOrders(loadedOrders.map(order => ({ ...order, order_items: itemsByOrder.get(order.id) ?? [] })))
-    setAgentOrderMeta(Object.fromEntries((agentSales as AgentOrderMeta[]).map(item => [item.order_id, item])))
+    setAgentOrderMeta(Object.fromEntries((agentSales as unknown as AgentOrderMeta[]).map(item => [item.order_id, item])))
     setAgentAssignments((assignments.data ?? []) as AgentAssignment[])
     setCustomers(cust as Customer[])
     setMembers(mem.data ?? [])
@@ -982,9 +973,18 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
     setEvents(prev => prev.map(e => e.id === ev.id ? { ...e, status: newStatus } : e))
   }
 
+  const requestEventCancellation = async (ev: Event) => {
+    const reason = window.prompt(`Why should “${ev.title}” be cancelled? This request will be reviewed by QPassa.`)
+    if (reason === null) return
+    if (!reason.trim()) { setActionError('Enter a reason for the event cancellation request.'); return }
+    const { error } = await supabase.rpc('request_event_cancellation', { p_event_id: ev.id, p_reason: reason.trim() })
+    if (error) { setActionError(error.message); return }
+    setActionError('Event cancellation request submitted for admin review.')
+  }
+
   const deleteEvent = async (id: string) => {
-    if (!confirm(t('Delete this event?'))) return
-    const { error } = await supabase.from('events').delete().eq('id', id)
+    if (!confirm(t('Remove this event from your workspace? Ticket and order history will be retained.'))) return
+    const { error } = await supabase.rpc('organizer_remove_event', { p_event_id: id })
     if (error) { setActionError(error.message); return }
     setEvents(prev => prev.filter(e => e.id !== id))
   }
@@ -998,7 +998,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
 
   const handleSignOut = async () => {
     await signOut()
-    navigate('home')
+    navigate('auth-organizer')
   }
 
   const deleteMember = async (id: string) => {
@@ -1190,12 +1190,13 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
 
   if (!organizer) {
     return (
-      <div className="flex items-center justify-center min-h-screen flex-col gap-4 pt-16" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
-        <p className="text-2xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>{t('No organizer account found')}</p>
-        <p style={{ color: 'var(--muted-foreground)' }}>{t('Sign in as an organizer to access the dashboard.')}</p>
-        <button onClick={() => navigate('auth-organizer')} className="px-6 py-3 rounded-xl font-bold" style={{ background: 'var(--primary)', color: '#000' }}>
-          {t('Sign in as Organizer')}
-        </button>
+      <div className="flex min-h-screen items-center justify-center px-5 py-12" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
+        <section className="w-full max-w-lg rounded-3xl border p-7 text-center sm:p-10" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <span className="mx-auto grid size-14 place-items-center rounded-2xl" style={{ color: 'var(--primary)', background: 'var(--muted)' }}><Building2 size={24} /></span>
+          <h1 className="mt-5 text-2xl font-bold">Set up your organization</h1>
+          <p className="mt-3 text-sm leading-6" style={{ color: 'var(--muted-foreground)' }}>Complete the official organization application to request an organizer workspace. QPassa will review the application before workspace access is approved.</p>
+          <button type="button" className="mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold" style={{ background: 'var(--primary)', color: '#111' }} onClick={() => navigate('organizer-setup')}>Open organization setup <ArrowUpRight size={16} /></button>
+        </section>
       </div>
     )
   }
@@ -1325,7 +1326,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
         )
       })()}
       {actionError && (
-        <div className={`organizer-dashboard-alert fixed top-4 right-4 z-[70] max-w-sm rounded-xl px-4 py-3 text-left text-xs font-semibold shadow-2xl ${actionError.startsWith('Payout request submitted') ? 'is-success' : 'is-error'}`} role={actionError.startsWith('Payout request submitted') ? 'status' : 'alert'}>
+        <div className={`organizer-dashboard-alert fixed top-4 right-4 z-[70] max-w-sm rounded-xl px-4 py-3 text-left text-xs font-semibold shadow-2xl ${actionError.startsWith('Payout request submitted') || actionError.startsWith('Event cancellation request submitted') ? 'is-success' : 'is-error'}`} role={actionError.startsWith('Payout request submitted') || actionError.startsWith('Event cancellation request submitted') ? 'status' : 'alert'}>
           <p>{actionError}</p>
           <div className="mt-3 flex items-center gap-3">
             {dashboardLoadError && <button onClick={() => void load()} className="rounded-lg px-3 py-1.5 font-bold" style={{ background: 'var(--primary)', color: '#000' }}>Retry dashboard</button>}
@@ -1368,7 +1369,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
         onOpenNotification={notification => { void openOrganizerNotification(notification) }}
         onViewNotifications={() => selectSection('notifications')}
         onOpenSettings={() => { setOrganizerSettingsTab('workspace'); selectSection('settings') }}
-        onNavigate={(page, extra) => navigate(page, extra ?? (page === 'organizer-profile' ? organizer : undefined))}
+        onNavigate={page => navigate(page)}
         onSignOut={handleSignOut}
       />
 
@@ -1394,6 +1395,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
               <div className="organizer-analytics-title-block"><h3>{t('Overview')}</h3><p>{t('Your workspace at a glance—events, ticket sales, and recent activity.')}</p></div>
               <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? t('Updated {{time}}', { time: lastUpdated.toLocaleTimeString() }) : t('Loading workspace activity')}</div>
             </header>
+            {isOwner && organizer && ([organizer.name, organizer.description, (organizer as any).organization_email, organizer.phone, organizer.city].filter(value => String(value ?? '').trim()).length < 5) && <aside className="organizer-overview-empty flex flex-wrap items-center justify-between gap-4"><div><strong>Complete your organization profile</strong><p>Use the official setup to update your organization details and submit them for review.</p></div><button type="button" onClick={() => navigate('organizer-setup')}>Open organization setup <ArrowUpRight size={15} /></button></aside>}
             <div className="organizer-overview-stat-grid">
               <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>{t('Tickets sold')}</small><strong>{canViewOverviewAnalytics ? totalTicketsSold.toLocaleString() : '—'}</strong><span>{canViewOverviewAnalytics ? t('{{count}} still available', { count: overviewTicketsRemaining.toLocaleString() }) : t('Analytics access required')}</span></article>
               <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><CalendarDays size={17} strokeWidth={1.8} /></span><small>{t('Published events')}</small><strong>{canViewEvents ? publishedEvents : '—'}</strong><span>{canViewEvents ? t('{{count}} total in your workspace', { count: events.length }) : t('Event access required')}</span></article>
@@ -1533,8 +1535,8 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                   </header>
                   {analyticsRange === 'custom' && <div className="organizer-analytics-detail-controls"><div className="organizer-analytics-custom-dates" style={{ color: 'var(--muted-foreground)' }}><label><span>From</span><input type="date" value={analyticsStart} onChange={event => setAnalyticsStart(event.target.value)} /></label><label><span>To</span><input type="date" value={analyticsEnd} onChange={event => setAnalyticsEnd(event.target.value)} /></label></div></div>}
                   {verificationStatus !== 'verified' && <div className="organizer-analytics-verification flex flex-col gap-4 rounded-2xl p-5 sm:flex-row sm:items-center sm:justify-between" style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
-                    <div><p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--muted-foreground)' }}>Organizer verification</p><p className="mt-1 text-sm" style={{ color: 'var(--muted-foreground)' }}>{verificationStatus === 'verified' ? 'Your organizer profile is verified.' : verificationStatus === 'pending' ? 'Your verification request is awaiting review.' : 'Verify your profile to show a trusted badge on organizer cards and profiles.'}</p></div>
-                    <button onClick={requestVerification} disabled={!isOwner || verificationStatus !== 'unverified' || verificationSubmitting} className="rounded-xl px-4 py-2.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-60" style={{ background: verificationStatus === 'unverified' && isOwner ? 'var(--primary)' : 'var(--muted)', color: verificationStatus === 'unverified' && isOwner ? '#000' : 'var(--muted-foreground)' }}>{verificationStatus === 'verified' ? 'Verified' : verificationStatus === 'pending' ? 'Pending review' : verificationSubmitting ? 'Submitting…' : isOwner ? 'Request verification' : 'Owner only'}</button>
+                    <div><p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--muted-foreground)' }}>Organizer verification</p><p className="mt-1 text-sm" style={{ color: 'var(--muted-foreground)' }}>{verificationStatus === 'pending' ? 'Your verification request is awaiting review.' : 'Verify your profile to show a trusted badge on organizer cards and profiles.'}</p></div>
+                    <button onClick={requestVerification} disabled={!isOwner || verificationStatus !== 'unverified' || verificationSubmitting} className="rounded-xl px-4 py-2.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-60" style={{ background: verificationStatus === 'unverified' && isOwner ? 'var(--primary)' : 'var(--muted)', color: verificationStatus === 'unverified' && isOwner ? '#000' : 'var(--muted-foreground)' }}>{verificationStatus === 'pending' ? 'Pending review' : verificationSubmitting ? 'Submitting…' : isOwner ? 'Request verification' : 'Owner only'}</button>
                   </div>}
                   {/* KPI grid */}
                   <div className="organizer-analytics-stat-grid grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1795,7 +1797,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                             if (openEventMenu === ev.id) { setOpenEventMenu(null); return }
                             const rect = event.currentTarget.getBoundingClientRect()
                             const menuWidth = 176
-                            const menuHeight = Math.min(192, Math.max(0, window.innerHeight - 16))
+                            const menuHeight = Math.min(240, Math.max(0, window.innerHeight - 16))
                             const spaceBelow = window.innerHeight - rect.bottom - 8
                             const spaceAbove = rect.top - 8
                             const top = spaceBelow >= menuHeight || spaceBelow >= spaceAbove
@@ -1809,6 +1811,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                             <button type="button" role="menuitem" onClick={() => { setOpenEventMenu(null); openEventView(ev) }}><EyeIcon size={15} />View details</button>
                             <button type="button" role="menuitem" onClick={() => { setOpenEventMenu(null); openEditEvent(ev) }}><EditIcon size={15} />Edit event</button>
                             <button type="button" role="menuitem" onClick={() => { setOpenEventMenu(null); void toggleEventStatus(ev) }}>{ev.status === 'published' ? <XIcon size={15} /> : <CheckIcon size={15} />}{ev.status === 'published' ? 'Unpublish' : 'Publish'}</button>
+                            {ev.status === 'published' && <button type="button" role="menuitem" onClick={() => { setOpenEventMenu(null); void requestEventCancellation(ev) }}><XIcon size={15} />Request cancellation</button>}
                             <button type="button" role="menuitem" className="is-danger" onClick={() => { setOpenEventMenu(null); void deleteEvent(ev.id) }}><TrashIcon size={15} />Delete event</button>
                           </div>, document.body)}
                         </div>
@@ -2067,7 +2070,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                   </header>
 
                   <div className="organizer-settings-nav" role="tablist" aria-label="Settings categories">
-                    {([['workspace', 'Workspace profile', Building2], ['roles', 'Roles & permissions', Shield], ['notifications', 'Notification preferences', Bell], ['security', 'Security', KeyIcon]] as const).map(([tab, label, TabIcon]) => <button key={tab} type="button" role="tab" aria-selected={organizerSettingsTab === tab} onClick={() => setOrganizerSettingsTab(tab)}><TabIcon size={15} />{label}</button>)}
+                    {([['workspace', 'Workspace', Building2], ['notifications', 'Notifications', Bell], ['security', 'Security', KeyIcon]] as const).map(([tab, label, TabIcon]) => <button key={tab} type="button" role="tab" aria-selected={organizerSettingsTab === tab} onClick={() => setOrganizerSettingsTab(tab)}><TabIcon size={15} />{label}</button>)}
                   </div>
 
                   {organizerSettingsTab === 'workspace' && <section className="organizer-settings-workspace organizer-orders-panel" id="organizer-settings-workspace" aria-labelledby="organizer-settings-workspace-title">
@@ -2080,7 +2083,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                       <label>Contact phone<input type="tel" value={organizerDetailsDraft.phone} onChange={event => setOrganizerDetailsDraft(current => ({ ...current, phone: event.target.value }))} placeholder="Phone number" disabled={!isOwner} /></label>
                       <div className="organizer-settings-edit-meta"><span><small>Subscription</small><strong className="capitalize">{organizer.subscription_tier}</strong></span><span><small>Account status</small><strong>{verificationStatus === 'verified' ? 'Verified' : verificationStatus === 'pending' ? 'Pending review' : 'Not verified'}</strong></span></div>
                     </div>
-                    <div className="organizer-settings-section-footer"><span>{isOwner ? 'Only organization owners can edit workspace details.' : 'Workspace details are managed by the organization owner.'}</span>{isOwner && <button type="button" className="organizer-settings-save-button" disabled={organizerDetailsSaving || !organizerDetailsDraft.name.trim()} onClick={() => void saveOrganizerDetails()}>{organizerDetailsSaving ? 'Saving…' : 'Save changes'}</button>}</div>
+                    <div className="organizer-settings-section-footer"><span>{isOwner ? 'Only organization owners can edit workspace details.' : 'Workspace details are managed by the organization owner.'}</span>{isOwner && <div className="flex flex-wrap gap-2"><button type="button" className="organizer-settings-save-button" onClick={() => navigate('organizer-setup')}>Open full organization setup</button><button type="button" className="organizer-settings-save-button" disabled={organizerDetailsSaving || !organizerDetailsDraft.name.trim()} onClick={() => void saveOrganizerDetails()}>{organizerDetailsSaving ? 'Saving…' : 'Save changes'}</button></div>}</div>
                   </section>}
 
                   {organizerSettingsTab === 'roles' && <>
@@ -2154,14 +2157,9 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
 
                   {organizerSettingsTab === 'security' && <section className="organizer-settings-security organizer-orders-panel" aria-labelledby="organizer-settings-security-title">
                     <div className="organizer-settings-section-heading"><span className="organizer-settings-section-icon"><Shield size={17} /></span><div><h4 id="organizer-settings-security-title">Account security</h4><p>Review your sign-in details and manage personal security controls.</p></div></div>
-                    {securityNotice && <p className="organizer-settings-security-notice" role="status">{securityNotice}</p>}
                     <div className="organizer-settings-security-grid">
-                      <article className="organizer-settings-password-card"><div className="organizer-settings-security-card-heading"><span className="organizer-settings-security-icon"><KeyIcon size={17} /></span><div><strong>Change password</strong><p>Use a unique password with at least 8 characters to protect your account.</p></div></div>
-                        <label>New password<input type="password" autoComplete="new-password" value={securityPassword.password} onChange={event => setSecurityPassword(current => ({ ...current, password: event.target.value }))} placeholder="At least 8 characters" /></label>
-                        <label>Confirm new password<input type="password" autoComplete="new-password" value={securityPassword.confirm} onChange={event => setSecurityPassword(current => ({ ...current, confirm: event.target.value }))} placeholder="Enter it again" /></label>
-                        <button type="button" disabled={securityPasswordSaving || !securityPassword.password || !securityPassword.confirm} onClick={() => void updateAccountPassword()}>{securityPasswordSaving ? 'Updating…' : 'Update password'}</button>
-                      </article>
-                      <article><span className="organizer-settings-security-icon"><UserRound size={17} /></span><div><strong>Account profile</strong><p>Signed in as {profile?.email || user?.email || 'your account'}.</p></div><button type="button" onClick={() => navigate('profile')}>Open profile <ArrowUpRight size={14} /></button></article>
+                      <article><span className="organizer-settings-security-icon"><KeyIcon size={17} /></span><div><strong>Passwordless sign-in</strong><p>A fresh one-time code is sent to your email every time you sign in.</p></div></article>
+                      <article><span className="organizer-settings-security-icon"><UserRound size={17} /></span><div><strong>Account profile</strong><p>Signed in as {profile?.email || user?.email || 'your account'}.</p></div><button type="button" onClick={() => navigate('dashboard')}>Back to dashboard <ArrowUpRight size={14} /></button></article>
                       <article><span className="organizer-settings-security-icon"><Wallet size={17} /></span><div><strong>Finance access</strong><p>Wallet and payout access is restricted to the organization owner.</p></div>{isOwner ? <button type="button" onClick={() => selectSection('payouts')}>Open wallet <ArrowUpRight size={14} /></button> : <span className="organizer-settings-owner-note">Owner managed</span>}</article>
                     </div>
                   </section>}
@@ -2215,7 +2213,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                               </li>
                             ))}
                           </ul>
-                          <button onClick={() => tier === 'Enterprise' ? navigate('organizers') : changeSubscription(tier.toLowerCase() as Subscription['tier'], price)} className="mt-4 py-2 rounded-xl text-xs font-bold"
+                          <button onClick={() => tier === 'Enterprise' ? navigate('dashboard') : changeSubscription(tier.toLowerCase() as Subscription['tier'], price)} className="mt-4 py-2 rounded-xl text-xs font-bold"
                             style={{ background: current ? 'var(--primary)' : 'var(--muted)', color: current ? '#000' : 'rgba(255,255,255,0.7)' }}>
                             {current ? 'Current Plan' : tier === 'Enterprise' ? 'Contact Us' : 'Upgrade'}
                           </button>
@@ -2396,7 +2394,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
   const [venueSearch, setVenueSearch] = useState(event?.venue ?? '')
   const [venueResults, setVenueResults] = useState<Array<{ display_name: string; lat: string; lon: string; class?: string; type?: string; address?: { city?: string; town?: string; village?: string } }>>([])
   const [venueSearching, setVenueSearching] = useState(false)
-  const [tiers, setTiers] = useState<EventTierForm[]>(() => event?.ticket_tiers?.map(tier => ({ id: tier.id, name: tier.name, price: String(tier.price), quantity: String(tier.quantity), description: tier.description ?? '', ticket_type: tier.ticket_type ?? 'non_consumable', consumable_amount: String(tier.consumable_amount ?? ''), extra_info: tier.extra_info ?? '', expires_at: tier.expires_at ?? '', group_size: String(tier.group_size ?? 1), show_optional_details: false, sold: tier.sold })) ?? [{ name: 'REGULAR', price: '30000', quantity: '500', description: 'General admission', ticket_type: 'non_consumable', consumable_amount: '', extra_info: '', expires_at: '', group_size: '1', show_optional_details: false, sold: 0 }])
+  const [tiers, setTiers] = useState<EventTierForm[]>(() => event?.ticket_tiers?.map(tier => ({ id: tier.id, name: tier.name, price: String(tier.price), quantity: String(tier.quantity), description: tier.description ?? '', ticket_type: tier.ticket_type ?? 'non_consumable', consumable_amount: String(tier.consumable_amount ?? ''), extra_info: tier.extra_info ?? '', expires_at: tier.expires_at ?? '', group_size: String(tier.group_size ?? 1), show_optional_details: Number(tier.group_size ?? 1) !== 1, sold: tier.sold })) ?? [{ name: 'REGULAR', price: '0', quantity: '500', description: 'General admission', ticket_type: 'non_consumable', consumable_amount: '', extra_info: '', expires_at: '', group_size: '1', show_optional_details: false, sold: 0 }])
   const [coverFile, setCoverFile] = useState<File | null>(null)
   const [coverPreview, setCoverPreview] = useState('')
   const [saving, setSaving] = useState(false)
@@ -2429,12 +2427,13 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
       const consumableAmount = Number.parseInt(tier.consumable_amount, 10)
       if (!tierName) { setError('Every ticket tier needs a name.'); return false }
       if (normalizedTierNames.has(tierName.toLowerCase())) { setError('Ticket tier names must be unique.'); return false }
-      if (!Number.isInteger(price) || price < 0) { setError(`Enter a valid price for ${tierName}.`); return false }
+      if (!Number.isInteger(price) || price !== 0) { setError(`${tierName} must be a free ticket. Paid tickets are not available yet.`); return false }
       if (!Number.isInteger(quantity) || quantity < 1 || quantity < tier.sold) { setError(`${tierName} quantity must be at least ${tier.sold} and greater than zero.`); return false }
+      if (groupSize !== 1) { setError(`${tierName} must issue one attendee ticket per reservation.`); return false }
       if (tier.show_optional_details && tier.group_size && (!Number.isInteger(parsedGroupSize) || parsedGroupSize < 1)) { setError(`Group size for ${tierName} must be at least 1.`); return false }
       if (tier.ticket_type === 'consumable' && (!Number.isInteger(consumableAmount) || consumableAmount < 1)) { setError(`Enter the consumable amount for ${tierName}.`); return false }
       normalizedTierNames.add(tierName.toLowerCase())
-      totalTicketCapacity += quantity * groupSize
+      totalTicketCapacity += quantity
     }
     if (totalTicketCapacity > capacity) { setError('Total ticket capacity cannot exceed the event capacity.'); return false }
     setError('')
@@ -2493,8 +2492,9 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
       const consumableAmount = Number.parseInt(tier.consumable_amount, 10)
       if (!tierName) { setError('Every ticket tier needs a name.'); return }
       if (normalizedTierNames.has(tierName.toLowerCase())) { setError('Ticket tier names must be unique.'); return }
-      if (!Number.isInteger(price) || price < 0) { setError(`Enter a valid price for ${tierName}.`); return }
+      if (!Number.isInteger(price) || price !== 0) { setError(`${tierName} must be a free ticket. Paid tickets are not available yet.`); return }
       if (!Number.isInteger(quantity) || quantity < 1 || quantity < tier.sold) { setError(`${tierName} quantity must be at least ${tier.sold} and greater than zero.`); return }
+      if (groupSize !== 1) { setError(`${tierName} must issue one attendee ticket per reservation.`); return }
       if (tier.show_optional_details && tier.group_size && (!Number.isInteger(parsedGroupSize) || parsedGroupSize < 1)) { setError(`Group size for ${tierName} must be at least 1.`); return }
       if (tier.ticket_type === 'consumable' && (!Number.isInteger(consumableAmount) || consumableAmount < 1)) { setError(`Enter the consumable amount for ${tierName}.`); return }
       normalizedTierNames.add(tierName.toLowerCase())
@@ -2769,7 +2769,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
               <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--muted-foreground)' }}>Category</label>
               <select value={form.category} onChange={e => f('category', e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl text-sm outline-none" style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#fff' }}>
-                {['Music', 'Parties', 'Sports', 'Comedy', 'Conferences', 'Culture', 'Business', 'Festivals'].map(c => <option key={c}>{c}</option>)}
+                {EVENT_CATEGORIES.map(category => <option key={category}>{category}</option>)}
               </select>
             </div>
             <div>
@@ -2794,7 +2794,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold" style={{ color: 'var(--muted-foreground)' }}>{t('Ticket Tiers')}</label>
-              <button type="button" className="organizer-event-add-tier" onClick={() => setTiers(t => [...t, { name: 'VIP', price: '75000', quantity: '100', description: '', ticket_type: 'non_consumable', consumable_amount: '', extra_info: '', expires_at: '', group_size: '1', show_optional_details: false, sold: 0 }])}>
+              <button type="button" className="organizer-event-add-tier" onClick={() => setTiers(t => [...t, { name: 'VIP', price: '0', quantity: '100', description: '', ticket_type: 'non_consumable', consumable_amount: '', extra_info: '', expires_at: '', group_size: '1', show_optional_details: false, sold: 0 }])}>
                 <Plus size={14} /> {t('Add ticket tier')}
               </button>
             </div>
@@ -2803,8 +2803,8 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
                 <input placeholder={t('Name')} value={tier.name} onChange={e => setTiers(t => t.map((x, j) => j === i ? { ...x, name: e.target.value } : x))}
                   className="px-3 py-2 rounded-lg text-xs outline-none" style={{ background: 'var(--card)', border: '1px solid var(--border)', color: '#fff' }} />
-                <div className="flex items-center gap-2"><input type="number" min="0" placeholder={t('Price BIF')} value={tier.price} disabled={tier.price === '0'} onChange={e => setTiers(t => t.map((x, j) => j === i ? { ...x, price: e.target.value } : x))}
-                  className="min-w-0 flex-1 px-3 py-2 rounded-lg text-xs outline-none" style={{ background: 'var(--card)', border: '1px solid var(--border)', color: '#fff' }} /><label className="flex shrink-0 items-center gap-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}><input type="checkbox" checked={tier.price === '0'} onChange={e => setTiers(t => t.map((x, j) => j === i ? { ...x, price: e.target.checked ? '0' : '30000' } : x))} /> {t('Free')}</label></div>
+                <div className="flex items-center gap-2"><input type="text" aria-label={t('Ticket price')} value={tier.price === '0' ? t('Free') : `${tier.price} · ${t('Paid tickets unavailable')}`} readOnly
+                  className="min-w-0 flex-1 px-3 py-2 rounded-lg text-xs outline-none opacity-75" style={{ background: 'var(--card)', border: '1px solid var(--border)', color: '#fff' }} /><label className="flex shrink-0 items-center gap-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}><input type="checkbox" checked={tier.price === '0'} onChange={() => setTiers(t => t.map((x, j) => j === i ? { ...x, price: '0' } : x))} /> {t('Free')}</label></div>
                 <input placeholder={t('Qty')} value={tier.quantity} onChange={e => setTiers(t => t.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))}
                   className="px-3 py-2 rounded-lg text-xs outline-none" style={{ background: 'var(--card)', border: '1px solid var(--border)', color: '#fff' }} />
                 <button type="button" onClick={() => setTiers(t => t.filter((_, j) => j !== i))} className="organizer-event-remove-tier" aria-label={`Remove ${tier.name || 'ticket'} tier`} title={t('Remove ticket tier')}><XIcon size={15} /></button>

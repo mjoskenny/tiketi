@@ -6,6 +6,7 @@ import { createPaymentAdapter } from "./payments.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.49.8";
 import { jsPDF } from "npm:jspdf@4.2.1";
 const app = new Hono();
+const MVP_FREE_ONLY = true;
 
 const admin = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
@@ -208,6 +209,7 @@ app.get("/make-server-4880c4b3/health", (c) => {
 });
 
 app.get("/make-server-4880c4b3/payments/health", (c) => {
+  if (MVP_FREE_ONLY) return c.json({ configured: false, provider: 'disabled', reason: 'Paid checkout is not available yet' }, 404);
   const env = Deno.env.toObject();
   const requestedProvider = env.MOBILE_MONEY_PAYMENT_PROVIDER?.trim().toLowerCase()
     || (env.PAYMENT_PROVIDER?.trim().toLowerCase() === 'ihela' ? 'unconfigured' : env.PAYMENT_PROVIDER?.trim().toLowerCase())
@@ -230,6 +232,7 @@ app.get("/make-server-4880c4b3/payments/health", (c) => {
 });
 
 async function initializePayment(c: Parameters<typeof app.post>[1]) {
+  if (MVP_FREE_ONLY) return c.json({ error: 'Paid checkout is not available yet' }, 404);
   try {
     const authorization = c.req.header('Authorization');
     if (!authorization) return c.json({ error: 'Sign in is required to start a payment' }, 401);
@@ -325,6 +328,7 @@ app.post("/make-server-4880c4b3", initializePayment);
 app.post("/make-server-4880c4b3/payments/initialize", initializePayment);
 
 app.post("/make-server-4880c4b3/payments/ihela/status", async (c) => {
+  if (MVP_FREE_ONLY) return c.json({ error: 'Paid checkout is not available yet' }, 404);
   try {
     const authorization = c.req.header('Authorization');
     if (!authorization) return c.json({ error: 'Sign in is required to check payment status' }, 401);
@@ -412,20 +416,18 @@ async function sendOrderTickets(c: Context) {
     const { orderId } = await c.req.json() as { orderId?: string };
     if (!orderId) return c.json({ error: 'orderId is required' }, 400);
 
+    const { data: canSendOwnTicket, error: emailClaimError } = await userClient.rpc('claim_my_ticket_email', { p_order_id: orderId });
+    if (emailClaimError) return c.json({ error: 'Ticket email delivery is unavailable for this order' }, 403);
+    if (!canSendOwnTicket) return c.json({ error: 'A ticket email was sent recently. Check your inbox before trying again.' }, 429);
+
     const db = admin();
     const { data: order, error: orderError } = await db.from('orders')
-      .select('id, customer_id, organizer_id, event_id, status, holder_name, holder_email')
+      .select('id, customer_id, event_id, status, holder_name, holder_email')
       .eq('id', orderId)
       .single();
     if (orderError || !order || order.status !== 'confirmed') return c.json({ error: 'Confirmed sale not found' }, 404);
 
-    const [ordersPermission, eventsPermission] = await Promise.all([
-      userClient.rpc('has_organizer_permission', { target_organizer_id: order.organizer_id, permission_key: 'orders' }),
-      userClient.rpc('has_organizer_permission', { target_organizer_id: order.organizer_id, permission_key: 'events' }),
-    ]);
-    const { data: agentSale } = await db.from('agent_sales').select('id').eq('order_id', orderId).eq('agent_user_id', user.id).maybeSingle();
-    const canSend = order.customer_id === user.id || Boolean(agentSale) || Boolean(ordersPermission.data) || Boolean(eventsPermission.data);
-    if (!canSend) return c.json({ error: 'You do not have permission to send these tickets' }, 403);
+    if (order.customer_id !== user.id) return c.json({ error: 'You do not have permission to send these tickets' }, 403);
 
     const delivery = await sendIssuedOrderEmails(db, orderId);
     return c.json(delivery);
@@ -438,6 +440,7 @@ async function sendOrderTickets(c: Context) {
 app.post("/make-server-4880c4b3/tickets/send-order", sendOrderTickets);
 
 app.post("/make-server-4880c4b3/payments/demo/complete", async (c) => {
+  if (MVP_FREE_ONLY) return c.json({ error: 'Paid checkout is not available yet' }, 404);
   try {
     if ((Deno.env.get('PAYMENT_PROVIDER') || '').trim().toLowerCase() !== 'demo') return c.json({ error: 'Demo payments are not enabled' }, 404);
     const authorization = c.req.header('Authorization');
@@ -463,6 +466,7 @@ app.post("/make-server-4880c4b3/payments/demo/complete", async (c) => {
 });
 
 app.post("/make-server-4880c4b3/payments/webhook", async (c) => {
+  if (MVP_FREE_ONLY) return c.json({ error: 'Paid checkout is not available yet' }, 404);
   try {
     const adapter = createPaymentAdapter();
     const webhook = await adapter.verifyWebhook(c.req.raw);

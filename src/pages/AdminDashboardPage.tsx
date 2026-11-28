@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowLeftIcon,
   BarChartIcon,
   BellIcon,
   CalendarIcon,
   CheckIcon,
   ClipboardIcon,
   DollarSignIcon,
-  EyeIcon,
   KeyIcon,
   RefreshIcon,
   ShieldIcon,
@@ -18,11 +16,13 @@ import {
   SettingsIcon,
   ZapIcon,
 } from '../components/Icon'
+import { QPassaMark } from '../components/QPassaMark'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/supabasePagination'
 import { LanguageSwitcher } from '../components/LocaleContent'
 import StatusBadge from '../components/StatusBadge'
+import PlatformAdminGovernancePage from './PlatformAdminGovernancePage'
 import i18n from '../lib/i18n'
 import type { OrganizerRole } from '../lib/types'
 
@@ -30,6 +30,7 @@ type Section =
   | 'overview'
   | 'users'
   | 'organizers'
+  | 'applications'
   | 'events'
   | 'tickets'
   | 'orders'
@@ -155,9 +156,10 @@ type AdminEventRow = {
   endTime: string
   venue: string
   description: string
+  deletedAt: string | null
 }
 
-type AdminEventDraft = Omit<AdminEventRow, 'id' | 'organizer' | 'status'> & { id?: string }
+type AdminEventDraft = Omit<AdminEventRow, 'id' | 'organizer' | 'status' | 'deletedAt'> & { id?: string }
 
 type ReportDatasetKey = 'orders' | 'payments' | 'transactions' | 'events' | 'tickets' | 'refunds' | 'payouts' | 'agents' | 'users' | 'organizers'
 type ReportDataset = { label: string; columns: string[]; rows: Array<Array<string | number>>; snapshot?: boolean }
@@ -266,22 +268,20 @@ const NAV: { key: Section; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'users', label: 'Users' },
   { key: 'organizers', label: 'Organizers' },
+  { key: 'applications', label: 'Organizer applications' },
   { key: 'events', label: 'Events' },
   { key: 'tickets', label: 'Tickets' },
   { key: 'orders', label: 'Orders' },
-  { key: 'refunds', label: 'Refunds' },
-  { key: 'payments', label: 'Payments' },
-  { key: 'payouts', label: 'Payouts' },
-  { key: 'agents', label: 'Ticket agents' },
-  { key: 'roles', label: 'Roles & permissions' },
-  { key: 'reports', label: 'Reports' },
   { key: 'settings', label: 'Platform settings' },
 ]
+
+const MVP_ADMIN_SECTIONS = new Set<Section>(['overview', 'users', 'organizers', 'applications', 'events', 'tickets', 'orders', 'settings'])
 
 const SECTION_PATHS: Record<Section, string> = {
   overview: '/admin-dashboard',
   users: '/admin-dashboard/users',
   organizers: '/admin-dashboard/organizers',
+  applications: '/admin-dashboard/applications',
   events: '/admin-dashboard/events',
   tickets: '/admin-dashboard/tickets',
   orders: '/admin-dashboard/orders',
@@ -298,6 +298,7 @@ const NAV_ICONS: Record<Section, React.FC<{ size?: number; className?: string; s
   overview: BarChartIcon,
   users: UserIcon,
   organizers: UsersIcon,
+  applications: CheckIcon,
   events: CalendarIcon,
   tickets: TicketIcon,
   orders: ClipboardIcon,
@@ -313,7 +314,8 @@ const NAV_ICONS: Record<Section, React.FC<{ size?: number; className?: string; s
 function sectionFromPath(pathname: string): Section {
   const slug = pathname.split('/').filter(Boolean)[1]
   const section = Object.entries(SECTION_PATHS).find(([, path]) => path.split('/').pop() === slug)?.[0]
-  return (section as Section | undefined) ?? 'overview'
+  const resolved = (section as Section | undefined) ?? 'overview'
+  return MVP_ADMIN_SECTIONS.has(resolved) ? resolved : 'overview'
 }
 
 function StatCard({ label, value, delta, icon: Icon, accent = 'var(--primary)' }: { label: string; value: string; delta: string; icon: React.FC<{ size?: number; className?: string; style?: React.CSSProperties }>; accent?: string }) {
@@ -380,7 +382,7 @@ function ToggleSetting({ label, description, checked, onChange, disabled = false
 }
 
 export default function AdminDashboardPage({ navigate }: { navigate: (page: string) => void }) {
-  const { profile, user } = useAuth()
+  const { profile, user, isPlatformAdmin } = useAuth()
   const [cachedDashboardSnapshot] = useState(() => readAdminDashboardSnapshot(user?.id))
   const [section, setSection] = useState<Section>(() => sectionFromPath(window.location.pathname))
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -481,7 +483,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   }, [])
 
   useEffect(() => {
-    if (!user || profile?.role !== 'admin') return
+    if (!user || !isPlatformAdmin) return
 
     let isMounted = true
     const loadPlatformSettings = async () => {
@@ -535,7 +537,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
 
     void loadPlatformSettings()
     return () => { isMounted = false }
-  }, [user?.id, profile?.role])
+  }, [user?.id, isPlatformAdmin])
 
   const rangeWindowMs = {
     '7d': 7 * 24 * 60 * 60 * 1000,
@@ -564,7 +566,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   }
 
   useEffect(() => {
-    if (!user || profile?.role !== 'admin') return
+    if (!user || !isPlatformAdmin) return
 
     let isMounted = true
 
@@ -574,7 +576,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
 
       try {
         const [allEvents, allProfiles, allOrganizers, allOrders, allTicketTiers, allTransactions, allAgentSales, allTickets, allRefunds, allCommissions, allWithdrawals] = await Promise.all([
-          fetchAllRows((from, to) => supabase.from('events').select('id, status, organizer_id, created_at, title, description, date, time, end_time, venue, category, city, capacity, organizers:organizer_id(name)').order('created_at', { ascending: false }).range(from, to)),
+          fetchAllRows((from, to) => supabase.from('events').select('id, status, deleted_at, organizer_id, created_at, title, description, date, time, end_time, venue, category, city, capacity, organizers:organizer_id(name)').order('created_at', { ascending: false }).range(from, to)),
           fetchAllRows((from, to) => supabase.from('profiles').select('id, email, created_at, full_name, role').order('created_at', { ascending: false }).range(from, to)),
           fetchAllRows((from, to) => supabase.from('organizers').select('id, user_id, verified, verification_status, verification_requested_at, verification_note, verification_reviewed_at, created_at, name, city, phone, website').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)),
           fetchAllRows((from, to) => supabase.from('orders').select('id, customer_id, organizer_id, event_id, status, subtotal, service_fee, total, payment_method, created_at, profiles:customer_id(full_name), events:event_id(title), order_items:order_items(quantity, total_price, unit_price, ticket_tier_id)').order('created_at', { ascending: false }).range(from, to)),
@@ -587,8 +589,9 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
           fetchAllRows((from, to) => supabase.from('organizer_withdrawals').select('id, organizer_id, amount, payment_method, payment_reference, status, note, requested_at, organizers:organizer_id(name)').order('requested_at', { ascending: false }).range(from, to)),
         ])
 
-        const organizersByAccount = new Map<string, typeof allOrganizers>()
-        ;(allOrganizers as Array<{ id: string; user_id?: string | null }>).forEach(organizer => {
+        const organizerRowsForGrouping = allOrganizers as Array<(typeof allOrganizers)[number] & { user_id?: string | null }>
+        const organizersByAccount = new Map<string, typeof organizerRowsForGrouping>()
+        organizerRowsForGrouping.forEach(organizer => {
           const accountId = organizer.user_id ?? organizer.id
           const group = organizersByAccount.get(accountId) ?? []
           group.push(organizer)
@@ -779,7 +782,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
           })
           .sort((left, right) => new Date(left.requestedAt ?? 0).getTime() - new Date(right.requestedAt ?? 0).getTime())
 
-        const eventRowsData = (events as Array<{ id: string; organizer_id: string; title?: string | null; description?: string | null; date?: string | null; time?: string | null; end_time?: string | null; venue?: string | null; category?: string | null; city?: string | null; organizers?: { name?: string | null } | null; capacity?: number | null; status?: string | null }>).map(eventRow => ({
+        const eventRowsData = (events as Array<{ id: string; organizer_id: string; title?: string | null; description?: string | null; date?: string | null; time?: string | null; end_time?: string | null; venue?: string | null; category?: string | null; city?: string | null; organizers?: { name?: string | null } | null; capacity?: number | null; status?: string | null; deleted_at?: string | null }>).map(eventRow => ({
           id: eventRow.id,
           event: eventRow.title ?? 'Untitled event',
           organizer: eventRow.organizers?.name ?? 'Unknown organizer',
@@ -793,6 +796,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
           endTime: eventRow.end_time?.slice(0, 5) ?? '',
           venue: eventRow.venue ?? '',
           description: eventRow.description ?? '',
+          deletedAt: eventRow.deleted_at ?? null,
         }))
 
         const ticketRowsData = (ticketTiers as Array<{ name?: string | null; events?: { title?: string | null } | null; sold?: number | null; quantity?: number | null; price?: number | null }>).map(tier => {
@@ -848,13 +852,18 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
         }))
 
         const agentMetrics = new Map<string, { agent: string; tickets: number; revenue: number; commission: number }>()
-        for (const agentSale of agentSales as Array<{ agent_user_id?: string | null; profiles?: { full_name?: string | null }; quantity?: number | null; status?: string | null; orders?: { subtotal?: number | null; status?: string | null } | Array<{ subtotal?: number | null; status?: string | null }> | null; commissions?: Array<{ amount?: number | null; status?: string | null }> | null }>) {
+        for (const agentSale of agentSales as Array<{ agent_user_id?: string | null; profiles?: { full_name?: string | null }; quantity?: number | null; status?: string | null; orders?: { subtotal?: number | null; status?: string | null } | Array<{ subtotal?: number | null; status?: string | null }> | null; commissions?: { amount?: number | null; status?: string | null } | Array<{ amount?: number | null; status?: string | null }> | null }>) {
           const order = Array.isArray(agentSale.orders) ? agentSale.orders[0] : agentSale.orders
           if (agentSale.status !== 'paid' || order?.status !== 'confirmed') continue
           const key = agentSale.agent_user_id ?? agentSale.profiles?.full_name ?? 'unknown-agent'
           const current = agentMetrics.get(key) ?? { agent: agentSale.profiles?.full_name ?? 'Unknown agent', tickets: 0, revenue: 0, commission: 0 }
           const saleRevenue = Math.max(0, Number(order.subtotal) || 0)
-          const saleCommission = (agentSale.commissions ?? []).filter(commission => commission.status !== 'reversed').reduce((sum, commission) => sum + (Number(commission.amount) || 0), 0)
+          const saleCommissions = Array.isArray(agentSale.commissions)
+            ? agentSale.commissions
+            : agentSale.commissions && typeof agentSale.commissions === 'object'
+              ? [agentSale.commissions]
+              : []
+          const saleCommission = saleCommissions.filter(commission => commission.status !== 'reversed').reduce((sum, commission) => sum + (Number(commission.amount) || 0), 0)
           current.tickets += Number(agentSale.quantity) || 0
           current.revenue += saleRevenue
           current.commission += saleCommission
@@ -920,7 +929,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
           refunds: {
             label: 'Refunds',
             columns: ['Request ID', 'Customer', 'Event', 'Order ID', 'Ticket ID', 'Amount (BIF)', 'Status', 'Reason', 'Requested', 'Reviewed'],
-            rows: (allRefunds as AdminRefundRequest[]).filter(row => withinDateRange(row.created_at)).map(row => {
+            rows: (allRefunds as unknown as AdminRefundRequest[]).filter(row => withinDateRange(row.created_at)).map(row => {
               const ticketTierId = row.ticket_id ? allTicketsById.get(row.ticket_id)?.ticket_tier_id : null
               const matchingItem = allOrdersById.get(row.order_id)?.order_items?.find(item => item.ticket_tier_id === ticketTierId)
               return [row.id, row.profiles?.full_name ?? row.profiles?.email ?? 'Customer', row.events?.title ?? 'Event', row.order_id, row.ticket_id ?? '', Number(matchingItem?.unit_price) || 0, row.status, row.reason, row.created_at, row.reviewed_at ?? '']
@@ -944,7 +953,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
           organizers: {
             label: 'Organizers',
             columns: ['Organizer', 'City', 'Events', 'Net revenue (BIF)', 'Verification', 'Created'],
-            rows: (allOrganizers as Array<{ id?: string; name?: string | null; city?: string | null; created_at?: string | null }>).map(row => [row.name ?? 'Unnamed organizer', row.city ?? '—', eventsByOrganizer.get(row.id ?? '') ?? 0, organizerRevenue.get(row.id ?? '') ?? 0, organizerVerificationStatus(row), row.created_at ?? '—']),
+            rows: allOrganizers.map(row => [row.name ?? 'Unnamed organizer', row.city ?? '—', eventsByOrganizer.get(row.id) ?? 0, organizerRevenue.get(row.id) ?? 0, organizerVerificationStatus(row), row.created_at ?? '—']),
           },
         }
 
@@ -1117,7 +1126,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
         setOrderRows(orderRowsData)
         setPaymentRows(paymentRowsData)
         setPayoutRows(payoutRowsData)
-        setRefundRows((allRefunds as AdminRefundRequest[]).map(request => {
+        setRefundRows((allRefunds as unknown as AdminRefundRequest[]).map(request => {
           const ticketTierId = request.ticket_id ? allTicketsById.get(request.ticket_id)?.ticket_tier_id : null
           const matchingItem = allOrdersById.get(request.order_id)?.order_items?.find(item => item.ticket_tier_id === ticketTierId)
           return { ...request, amount: matchingItem?.unit_price ?? null }
@@ -1139,10 +1148,10 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
     return () => {
       isMounted = false
     }
-  }, [user?.id, profile?.role, dateRange, refreshTick])
+  }, [user?.id, isPlatformAdmin, dateRange, refreshTick])
 
   useEffect(() => {
-    if (!user || profile?.role !== 'admin') return
+    if (!user || !isPlatformAdmin) return
     let active = true
     const loadManagedRoles = async () => {
       const { data, error } = await supabase.from('organizer_roles').select('*, organizers:organizer_id(name)').order('organizer_id').order('name')
@@ -1152,10 +1161,10 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
     }
     void loadManagedRoles()
     return () => { active = false }
-  }, [user?.id, profile?.role, refreshTick])
+  }, [user?.id, isPlatformAdmin, refreshTick])
 
   useEffect(() => {
-    if (!user || profile?.role !== 'admin') return
+    if (!user || !isPlatformAdmin) return
     let refreshTimeout: number | undefined
     const scheduleRefresh = () => {
       window.clearTimeout(refreshTimeout)
@@ -1178,7 +1187,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
       window.clearTimeout(refreshTimeout)
       void supabase.removeChannel(channel)
     }
-  }, [user?.id, profile?.role])
+  }, [user?.id, isPlatformAdmin])
 
   const formatMoneyShort = (value: number) => {
     return `BIF ${Math.round(value).toLocaleString()}`
@@ -1197,6 +1206,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   )
 
   const handleSelectSection = (nextSection: Section) => {
+    if (!MVP_ADMIN_SECTIONS.has(nextSection)) nextSection = 'overview'
     setSection(nextSection)
     setSidebarOpen(false)
     const nextPath = SECTION_PATHS[nextSection]
@@ -1209,7 +1219,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   }
 
   const saveOrganizerRole = async () => {
-    if (profile?.role !== 'admin') { setDashboardError('Platform administrator access is required.'); return }
+    if (!isPlatformAdmin) { setDashboardError('Platform administrator access is required.'); return }
     if (!roleEditor?.organizerId) { setDashboardError('Choose an organization for this role.'); return }
     const name = roleEditor.name.trim()
     if (name.length < 2 || name.length > 50) { setDashboardError('Role name must be between 2 and 50 characters.'); return }
@@ -1227,7 +1237,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   }
 
   const deleteOrganizerRole = async (role: OrganizerRole) => {
-    if (profile?.role !== 'admin') { setDashboardError('Platform administrator access is required.'); return }
+    if (!isPlatformAdmin) { setDashboardError('Platform administrator access is required.'); return }
     if (role.name.trim().toLowerCase() === 'admin') { setDashboardError('The Admin role is a protected built-in role.'); return }
     if (!window.confirm(`Delete the ${role.name} role? Members using it will become unassigned.`)) return
     const { error } = await supabase.from('organizer_roles').delete().eq('id', role.id)
@@ -1251,21 +1261,11 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
     const maintenanceMessage = platformSettings.maintenance_message.trim()
     const googleAnalyticsId = platformSettings.google_analytics_id.trim()
     const metaPixelId = platformSettings.meta_pixel_id.trim()
-    const feeRates = {
-      service_fee_percent: Number(platformSettings.service_fee_percent),
-      service_fee_consumable_percent: Number(platformSettings.service_fee_consumable_percent),
-      service_fee_table_percent: Number(platformSettings.service_fee_table_percent),
-      service_fee_free_percent: Number(platformSettings.service_fee_free_percent),
-    }
-    const maxTicketsPerOrder = Number(platformSettings.max_tickets_per_order)
 
     if (!platformName) { setSettingsError('Enter a platform name.'); return }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)) { setSettingsError('Enter a valid support email address.'); return }
     if (!supportPhone) { setSettingsError('Enter a support phone number for your contact details.'); return }
     if (!contactAddress) { setSettingsError('Enter a contact address for your public footer.'); return }
-    if (Object.values(feeRates).some(rate => !Number.isFinite(rate) || rate < 0 || rate > 100)) { setSettingsError('Each ticket category service fee must be between 0% and 100%.'); return }
-    if (!Number.isInteger(maxTicketsPerOrder) || maxTicketsPerOrder < 1 || maxTicketsPerOrder > 100) { setSettingsError('Tickets per order must be a whole number between 1 and 100.'); return }
-    if (!platformSettings.mobile_money_enabled && !platformSettings.card_payments_enabled) { setSettingsError('Keep at least one payment method enabled.'); return }
     if (googleAnalyticsId && !/^G-[A-Z0-9]+$/i.test(googleAnalyticsId)) { setSettingsError(i18n.t('Enter a valid Google Analytics 4 measurement ID (G-XXXXXXXXXX).')); return }
     if (metaPixelId && !/^\d{5,20}$/.test(metaPixelId)) { setSettingsError(i18n.t('Enter a valid Meta Pixel ID containing digits only.')); return }
 
@@ -1283,15 +1283,21 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
       maintenance_message: maintenanceMessage,
       google_analytics_id: googleAnalyticsId,
       meta_pixel_id: metaPixelId,
-      ...feeRates,
-      max_tickets_per_order: maxTicketsPerOrder,
+      service_fee_percent: 0,
+      service_fee_consumable_percent: 0,
+      service_fee_table_percent: 0,
+      service_fee_free_percent: 0,
+      max_tickets_per_order: 1,
+      mobile_money_enabled: false,
+      card_payments_enabled: false,
+      refund_requests_enabled: false,
     }
     const { error } = await supabase.from('platform_settings').upsert({ ...nextSettings, updated_by: user?.id }, { onConflict: 'id' })
     if (error) {
       setSettingsError(error.message)
     } else {
       setPlatformSettings(nextSettings)
-      setSettingsNotice('Platform settings saved. Operational changes are now active; pricing changes apply to new orders only.')
+      setSettingsNotice('Platform settings saved. Free-ticket rules remain enforced for this MVP.')
       window.dispatchEvent(new CustomEvent('tiketi:platform-settings-updated'))
     }
     setSettingsSaving(false)
@@ -1333,6 +1339,20 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
       setRefreshTick(current => current + 1)
     } catch (error) {
       setDashboardError(error instanceof Error ? error.message : 'Unable to update event status.')
+    } finally {
+      setEventActionId(null)
+    }
+  }
+
+  const restoreEvent = async (eventId: string) => {
+    setEventActionId(eventId)
+    setDashboardError('')
+    try {
+      const { error } = await supabase.rpc('admin_restore_event', { p_event_id: eventId })
+      if (error) throw error
+      setRefreshTick(current => current + 1)
+    } catch (error) {
+      setDashboardError(error instanceof Error ? error.message : 'Unable to restore event.')
     } finally {
       setEventActionId(null)
     }
@@ -1642,7 +1662,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   const pageContent = () => {
     const normalizedSearch = searchTerm.trim().toLowerCase()
 
-    const applySearchAndSort = <T extends Record<string, string | number>>(rows: T[], keyName: keyof T, valueKey?: keyof T) => {
+        const applySearchAndSort = <T extends object>(rows: T[], keyName: keyof T, valueKey?: keyof T) => {
       const filtered = rows.filter(row => {
         const haystack = Object.values(row).join(' ').toLowerCase()
         return !normalizedSearch || haystack.includes(normalizedSearch)
@@ -1675,7 +1695,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
       <select aria-label={`Moderate ${row.event}`} value={row.status} disabled={eventActionId === row.id} onChange={event => void moderateEvent(row, event.target.value as 'draft' | 'published' | 'cancelled' | 'completed')} className="rounded-lg border px-2 py-1.5 text-xs disabled:opacity-50" style={{ background: 'var(--muted)', borderColor: 'var(--border)', color: 'var(--foreground)' }}>
         {(['draft', 'published', 'cancelled', 'completed'] as const).map(status => <option key={status} value={status}>{status}</option>)}
       </select>,
-      <div className="flex gap-2"><button type="button" onClick={() => setEventEditor({ id: row.id, event: row.event, organizerId: row.organizerId, capacity: row.capacity.replace(/,/g, ''), category: row.category, city: row.city, date: row.date, time: row.time, endTime: row.endTime, venue: row.venue, description: row.description })} className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold" style={{ background: 'rgba(255,255,255,.08)', color: 'var(--foreground)' }}>Edit</button><button type="button" disabled={row.status === 'cancelled' || eventActionId === row.id} onClick={() => void moderateEvent(row, 'cancelled')} className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold disabled:opacity-50" style={{ background: 'rgba(239,68,68,.1)', color: '#fca5a5' }}>Archive</button></div>,
+      <div className="flex gap-2">{row.deletedAt ? <button type="button" disabled={eventActionId === row.id} onClick={() => void restoreEvent(row.id)} className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold disabled:opacity-50" style={{ background: 'rgba(34,197,94,.12)', color: '#86efac' }}>Restore</button> : <><button type="button" onClick={() => setEventEditor({ id: row.id, event: row.event, organizerId: row.organizerId, capacity: row.capacity.replace(/,/g, ''), category: row.category, city: row.city, date: row.date, time: row.time, endTime: row.endTime, venue: row.venue, description: row.description })} className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold" style={{ background: 'rgba(255,255,255,.08)', color: 'var(--foreground)' }}>Edit</button><button type="button" disabled={row.status === 'cancelled' || eventActionId === row.id} onClick={() => void moderateEvent(row, 'cancelled')} className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold disabled:opacity-50" style={{ background: 'rgba(239,68,68,.1)', color: '#fca5a5' }}>Archive</button></>}</div>,
     ])
     const ticketsTable = applySearchAndSort(ticketRows.map(row => ({ ...row, nameValue: row.event, valueKey: Number(row.sold.replace(/,/g, '')) })), 'nameValue', 'valueKey').map(row => [row.event, row.sold, row.available, row.utilization])
     const orderTable = applySearchAndSort(orderRows.map(row => ({ ...row, nameValue: row.customer, valueKey: row.total })), 'nameValue', 'valueKey').map(row => [row.id, row.customer, row.event, row.tickets, row.method, formatMoneyShort(row.total), <StatusBadge label={row.status} />, row.created])
@@ -1684,6 +1704,8 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
     const agentTable = applySearchAndSort(agentRows.map(row => ({ ...row, nameValue: row.agent, valueKey: toComparableNumber(row.revenue) })), 'nameValue', 'valueKey').map(row => [row.agent, row.sales, row.revenue, row.commission])
 
     switch (section) {
+      case 'applications':
+        return <PlatformAdminGovernancePage view="applications" refreshKey={refreshTick} />
       case 'users':
         return (
           <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
@@ -1776,6 +1798,8 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
                 { label: 'Unverified', value: healthMetrics.organizers.unverified.toLocaleString() },
               ], 'Quality control')}
             </div>
+            <PlatformAdminGovernancePage view="verification" refreshKey={refreshTick} />
+            <PlatformAdminGovernancePage view="requests" refreshKey={refreshTick} />
           </div>
         )
       case 'events':
@@ -1892,7 +1916,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
         return (
           <div className="space-y-5">
             <div className="grid gap-3 sm:grid-cols-3">
-              {[['Awaiting review', pendingRefunds, '#fbbf24'], ['Awaiting payment', approvedRefunds, '#60a5fa'], ['Processed', processedRefunds, '#86efac']].map(([label, count, color]) => <div key={label} className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}><p className="text-2xl font-black" style={{ color }}>{count}</p><p className="mt-1 text-[10px] font-bold uppercase tracking-[0.16em]" style={{ color: 'var(--muted-foreground)' }}>{label}</p></div>)}
+              {[['Awaiting review', pendingRefunds, '#fbbf24'], ['Awaiting payment', approvedRefunds, '#60a5fa'], ['Processed', processedRefunds, '#86efac']].map(([label, count, color]) => <div key={String(label)} className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}><p className="text-2xl font-black" style={{ color: String(color) }}>{count}</p><p className="mt-1 text-[10px] font-bold uppercase tracking-[0.16em]" style={{ color: 'var(--muted-foreground)' }}>{label}</p></div>)}
             </div>
             <div className="flex flex-wrap items-center gap-3 rounded-2xl border p-3" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
               <input value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder="Search customer, event, order, or reason" className="min-w-[16rem] flex-1 rounded-xl border px-3 py-2.5 text-sm outline-none" style={{ background: 'var(--muted)', borderColor: 'var(--border)', color: 'var(--foreground)' }} />
@@ -2199,18 +2223,10 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
                   <p className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: 'var(--muted-foreground)' }}>Checkout controls</p>
                   <h3 className="mt-1 text-lg font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>Sales and payment rules</h3>
                   <div className="mt-5 space-y-3">
-                    <p className="rounded-xl border p-4 text-xs leading-5" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,0.025)', color: 'var(--muted-foreground)' }}>These commission rates are deducted from organizer proceeds server-side. They are not added to the customer’s ticket checkout total. Free tickets have a zero price, so a percentage rate results in no monetary deduction.</p>
-                    {([
-                      ['service_fee_percent', 'Non-consumable tickets', 'Standard admission, VIP, and other non-consumable ticket tiers.'],
-                      ['service_fee_consumable_percent', 'Consumable tickets', 'Tickets redeemed for food, drinks, or other venue credit.'],
-                      ['service_fee_table_percent', 'Table / group tickets', 'Table tiers and tiers that issue multiple tickets per purchase.'],
-                      ['service_fee_free_percent', 'Free tickets', 'Rate published for free ticket tiers; a zero ticket price still produces a zero monetary commission.'],
-                    ] as const).map(([key, label, description]) => (
-                      <label key={key} className="block rounded-xl border p-4 text-sm font-bold" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,0.025)' }}>{label} commission (%)<span className="mt-1 block text-xs font-normal leading-5" style={{ color: 'var(--muted-foreground)' }}>{description}</span><input type="number" min="0" max="100" step="0.01" value={platformSettings[key]} onChange={event => updatePlatformSetting(key, Number(event.target.value))} className="mt-3 w-full rounded-lg border px-3 py-2 text-sm outline-none" style={{ background: 'var(--muted)', borderColor: 'var(--border)', color: 'var(--foreground)' }} /></label>
-                    ))}
-                    <ToggleSetting label="Ticket sales" description="Allow customers to create new checkout orders." checked={platformSettings.ticket_sales_enabled} onChange={value => updatePlatformSetting('ticket_sales_enabled', value)} />
-                    <ToggleSetting label="Mobile Money" description="Make Mobile Money available in checkout and test payment confirmation." checked={platformSettings.mobile_money_enabled} onChange={value => updatePlatformSetting('mobile_money_enabled', value)} />
-                    <ToggleSetting label="Card payments" description="Make card payments available in checkout and test payment confirmation." checked={platformSettings.card_payments_enabled} onChange={value => updatePlatformSetting('card_payments_enabled', value)} />
+                    <p className="rounded-xl border p-4 text-xs leading-5" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,0.025)', color: 'var(--muted-foreground)' }}>The MVP only issues eligible free tickets. Paid checkout, payment providers, organizer fees, commissions, refunds, and multi-ticket orders are disabled.</p>
+                    <ToggleSetting label="Free ticket reservations" description="Allow eligible free reservations. Each attendee may reserve one ticket per event." checked={platformSettings.ticket_sales_enabled} onChange={value => updatePlatformSetting('ticket_sales_enabled', value)} />
+                    <ToggleSetting label="Mobile Money" description="Payment processing is disabled for this MVP." checked={false} onChange={() => undefined} disabled />
+                    <ToggleSetting label="Card payments" description="Payment processing is disabled for this MVP." checked={false} onChange={() => undefined} disabled />
                   </div>
                 </section>
 
@@ -2273,7 +2289,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
                   <div className="mt-5 space-y-3">
                     <label className="block rounded-xl border p-4 text-sm font-bold" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,0.025)' }}>Maximum tickets per order<span className="mt-1 block text-xs font-normal leading-5" style={{ color: 'var(--muted-foreground)' }}>Applied to the total number of tickets, including tickets in group tiers.</span><input type="number" min="1" max="100" step="1" value={platformSettings.max_tickets_per_order} onChange={event => updatePlatformSetting('max_tickets_per_order', Number(event.target.value))} className="mt-3 w-full rounded-lg border px-3 py-2 text-sm outline-none" style={{ background: 'var(--muted)', borderColor: 'var(--border)', color: 'var(--foreground)' }} /></label>
                     <ToggleSetting label="Verified organizers only" description="Require an organizer to be verified before they can newly publish an event." checked={platformSettings.require_verified_organizers_to_publish} onChange={value => updatePlatformSetting('require_verified_organizers_to_publish', value)} />
-                    <ToggleSetting label="Refund requests" description="Allow customers to open new refund requests. Existing requests can still be reviewed when this is off." checked={platformSettings.refund_requests_enabled} onChange={value => updatePlatformSetting('refund_requests_enabled', value)} />
+                    <ToggleSetting label="Refund requests" description="Paid checkout and payment refunds are not part of the current MVP." checked={false} onChange={() => undefined} disabled />
                     <ToggleSetting label="Ticket check-in" description="Allow organizers and their staff to scan guests into eligible events." checked={platformSettings.checkin_enabled} onChange={value => updatePlatformSetting('checkin_enabled', value)} />
                   </div>
                 </section>
@@ -2289,81 +2305,52 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   }
 
   return (
-    <div className="admin-dashboard-shell relative min-h-screen w-full overflow-x-hidden" style={{ background: 'linear-gradient(135deg, #0b0c0c 0%, #11100e 48%, #0b0c0c 100%)', color: 'var(--foreground)' }}>
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r shadow-2xl transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
-        style={{ background: 'rgba(12,13,13,0.96)', borderColor: 'rgba(255,255,255,0.09)', backdropFilter: 'blur(24px)' }}
-      >
-        <div className="border-b px-5 py-5" style={{ borderColor: 'rgba(255,255,255,0.09)' }}>
-          <a href="/admin-dashboard" onClick={event => { event.preventDefault(); handleSelectSection('overview') }} className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl text-sm font-black" style={{ background: 'var(--primary)', color: '#17100a' }}>Q</span>
-            <span className="text-lg font-black tracking-tight" style={{ fontFamily: 'Outfit, sans-serif' }}>QPassa admin</span>
+    <div className="admin-dashboard-shell admin-workspace-shell relative min-h-screen w-full overflow-x-hidden" style={{ background: '#171515', color: 'var(--foreground)' }}>
+      <aside className={`qpassa-workspace-sidebar admin-workspace-sidebar ${sidebarOpen ? 'is-open' : ''}`} aria-label="Admin dashboard">
+        <div className="qpassa-workspace-org-wrap">
+          <a href="/admin-dashboard" onClick={event => { event.preventDefault(); handleSelectSection('overview'); setSidebarOpen(false) }} className="admin-workspace-brand flex items-center gap-2">
+            <QPassaMark className="h-6 w-6 shrink-0" />
+            <span className="grid"><strong className="text-[20px] font-bold leading-6 tracking-[-.035em]">QPassa</strong><small>Admin workspace</small></span>
           </a>
-          <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: 'var(--muted-foreground)' }}>Platform operations</p>
-          <p className="mt-1 truncate text-xs" style={{ color: 'rgba(255,255,255,0.72)' }}>{profile?.full_name?.trim() || 'Admin workspace'}</p>
         </div>
-
-        <nav className="flex-1 space-y-1 overflow-y-auto py-3">
-          {NAV.map(({ key, label }) => {
-            const Icon = NAV_ICONS[key]
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => handleSelectSection(key)}
-                className="admin-nav-item flex w-full items-center gap-3 px-5 py-2.5 text-left text-sm font-semibold transition-colors"
-                style={{
-                  background: section === key ? 'rgba(200,169,110,0.08)' : 'transparent',
-                  color: section === key ? 'var(--foreground)' : 'rgba(255,255,255,0.45)',
-                  borderLeft: section === key ? '2px solid var(--accent)' : '2px solid transparent',
-                }}
-              >
-                <Icon size={15} />
-                {label}
+        <nav className="qpassa-workspace-links" aria-label="Platform sections">
+          <div className="qpassa-workspace-link-group">
+            <h6>Platform</h6>
+            {NAV.map(({ key, label }) => {
+              const Icon = NAV_ICONS[key]
+              return <button key={key} type="button" aria-current={section === key ? 'page' : undefined} onClick={() => { handleSelectSection(key); setSidebarOpen(false) }} className="qpassa-workspace-link">
+                <Icon size={16} /><span>{label}</span>
               </button>
-            )
-          })}
+            })}
+          </div>
         </nav>
-
-        <div className="space-y-2 border-t p-4" style={{ borderColor: 'rgba(255,255,255,0.09)' }}>
-          <button type="button" onClick={() => navigate('home')} aria-label="Back to site" title="Back to site" className="mx-auto flex h-10 w-10 items-center justify-center rounded-full" style={{ color: 'var(--muted-foreground)' }}>
-            <ArrowLeftIcon size={18} />
-          </button>
+        <div className="qpassa-workspace-user-wrap">
+          <div className="admin-workspace-user">
+            <span className="qpassa-workspace-user-avatar">{(profile?.full_name?.trim() || 'A').slice(0, 1).toUpperCase()}</span>
+            <span className="qpassa-workspace-user-copy"><strong>{profile?.full_name?.trim() || 'Admin'}</strong><small>Platform administrator</small></span>
+          </div>
         </div>
       </aside>
 
-      {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && <button className="qpassa-workspace-backdrop" type="button" aria-label="Close admin menu" onClick={() => setSidebarOpen(false)} />}
 
-      <main className="relative flex min-h-screen min-w-0 flex-1 flex-col lg:pl-64">
-        <header className="sticky top-0 z-20 flex w-full items-center justify-between border-b px-5 py-3.5" style={{ background: 'rgba(11,12,12,0.88)', backdropFilter: 'blur(20px)', borderColor: 'rgba(255,255,255,0.09)' }}>
-          <div className="flex items-center gap-3">
-            <button className="rounded-lg p-1.5 lg:hidden" style={{ background: 'var(--muted)' }} onClick={() => setSidebarOpen(v => !v)}>
-              <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><rect y="2" width="16" height="1.5" rx="1"/><rect y="7" width="16" height="1.5" rx="1"/><rect y="12" width="16" height="1.5" rx="1"/></svg>
-            </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>{NAV.find(item => item.key === section)?.label ?? 'Overview'}</h1>
-                <span className="hidden rounded-md px-2 py-1 text-[10px] font-mono sm:inline" style={{ background: 'rgba(255,255,255,0.06)', color: 'var(--muted-foreground)' }}>{SECTION_PATHS[section]}</span>
-              </div>
-              <p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, platform ops team</p>
-            </div>
-          </div>
+      <header className="qpassa-workspace-header admin-workspace-header">
+        <div className="qpassa-workspace-header-start">
+          <button type="button" className="qpassa-workspace-menu-button" aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'} onClick={() => setSidebarOpen(value => !value)}>
+            <span className="admin-workspace-menu-glyph">☰</span>
+          </button>
+          <span className="admin-workspace-mobile-title"><strong>{NAV.find(item => item.key === section)?.label ?? 'Overview'}</strong><small>QPassa admin</small></span>
+        </div>
+        <div className="qpassa-workspace-header-actions">
+          <span className="admin-workspace-updated">{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Loading admin data'}</span>
+          <LanguageSwitcher bare />
+          <button type="button" className="qpassa-workspace-icon-button admin-workspace-refresh" onClick={() => setRefreshTick(value => value + 1)} disabled={loading} aria-label="Refresh admin data" title="Refresh dashboard"><RefreshIcon size={16} className={loading ? 'animate-spin' : ''} /></button>
+          <button type="button" className="qpassa-workspace-create admin-workspace-export" onClick={exportCurrentSection}><CheckIcon size={14} />Export report</button>
+        </div>
+      </header>
 
-          <div className="flex items-center gap-2">
-            <button onClick={() => navigate('home')} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold" style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--foreground)' }}>
-              <EyeIcon size={14} /> View site
-            </button>
-            <LanguageSwitcher bare />
-            <button type="button" onClick={() => setRefreshTick(value => value + 1)} disabled={loading} className="flex h-9 w-9 items-center justify-center rounded-xl border disabled:cursor-wait disabled:opacity-50" style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--foreground)' }} aria-label="Refresh admin data" title="Refresh dashboard">
-              <RefreshIcon size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
-            <button onClick={exportCurrentSection} className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold" style={{ background: 'var(--primary)', color: '#000' }}>
-              <CheckIcon size={14} /> Export report
-            </button>
-          </div>
-        </header>
-
-        <div className="w-full p-5 lg:p-7">
+      <main className="admin-dashboard-main relative flex min-h-screen min-w-0 flex-1 flex-col">
+        <div className="admin-dashboard-content w-full">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: 'var(--primary)' }}>Admin control room</p>
@@ -2400,6 +2387,13 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
           ) : pageContent()}
         </div>
       </main>
+      <nav className="qpassa-workspace-mobile-nav admin-workspace-mobile-nav" aria-label="Admin dashboard shortcuts">
+        {(['overview', 'applications', 'organizers', 'events', 'settings'] as Section[]).map(key => {
+          const item = NAV.find(candidate => candidate.key === key)!
+          const Icon = NAV_ICONS[key]
+          return <button key={key} type="button" aria-current={section === key ? 'page' : undefined} onClick={() => handleSelectSection(key)}><Icon size={17} />{section === key && <span>{item.label}</span>}</button>
+        })}
+      </nav>
     </div>
   )
 }
