@@ -53,8 +53,8 @@ const NAV_ICONS: Record<Section, LucideIcon> = {
 const NAV: { key: Section; label: string }[] = [
   { key: 'overview', label: t('Overview') },
   { key: 'events', label: t('Events') },
-  { key: 'orders', label: t('Orders') },
-  { key: 'customers', label: t('Customers') },
+  { key: 'orders', label: t('Reservations') },
+  { key: 'customers', label: t('Attendees') },
   { key: 'notifications', label: t('Notifications') },
   { key: 'settings', label: t('Settings') },
 ]
@@ -281,7 +281,7 @@ function PaymentMethodChart({ orders }: { orders: Order[] }) {
 }
 
 export default function OrganizerDashboardPage({ navigate }: Props) {
-  const { user, profile, organizer, organizerOptions, switchOrganizer, teamMembership } = useAuth()
+  const { user, profile, organizer, organizerOptions, switchOrganizer, teamMembership, isPlatformAdmin } = useAuth()
   const [section, setSection] = useState<Section>(() => sectionFromPath(window.location.pathname))
   const [eventViewId, setEventViewId] = useState<string | null>(() => eventIdFromPath(window.location.pathname))
   const [eventWizardId, setEventWizardId] = useState<string | null>(() => eventWizardIdFromPath(window.location.pathname))
@@ -384,6 +384,9 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
 
   const orgId = organizer?.id
   const isOwner = !!organizer && organizer.user_id === profile?.id
+  const canManageEvents = isOwner || isPlatformAdmin
+  const canViewSalesData = isOwner || isPlatformAdmin
+  const canViewTicketRows = isOwner || isPlatformAdmin
   const membershipPermissions = (teamMembership?.organizer_roles?.permissions ?? {}) as Record<string, boolean>
   const canAccessSection = (key: Section) => key === 'payouts' ? isOwner : key === 'settings' ? isOwner || membershipPermissions.all === true || membershipPermissions.roles === true : key === 'overview' ? isOwner || membershipPermissions.all === true || membershipPermissions.analytics === true || membershipPermissions.events === true || membershipPermissions.orders === true || membershipPermissions.customers === true : isOwner || membershipPermissions.all === true || membershipPermissions[key] === true || (key === 'events' && (membershipPermissions.checkin === true || membershipPermissions.orders === true))
   const canViewOverviewAnalytics = isOwner || membershipPermissions.all === true || membershipPermissions.analytics === true
@@ -426,6 +429,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
   }
 
   const openCreateEvent = () => {
+    if (!canManageEvents) return
     setSection('events')
     setEventViewId(null)
     setEventWizardId('new')
@@ -434,6 +438,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
   }
 
   const openEditEvent = (event: Event) => {
+    if (!canManageEvents) return
     setSection('events')
     setEventViewId(null)
     setEventWizardId(event.id)
@@ -577,20 +582,23 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
     setDataLoading(true)
     setDashboardLoadError(false)
     try {
-    const [ev, ord, cust, mem, rol, sub, txn, tickets, agentSales, assignments, refunds, payoutRequests, commissionRows] = await Promise.all([
-      fetchAllRows((from, to) => supabase.from('events').select('*, tags, ticket_tiers(id, event_id, name, price, description, ticket_type, consumable_amount, extra_info, expires_at, group_size, quantity, sold, created_at)').eq('organizer_id', orgId).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('orders').select('*, events(title), profiles(full_name, email)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('customers').select('*').eq('organizer_id', orgId).order('total_spent', { ascending: false }).range(from, to)),
-      supabase.from('organizer_members').select('*, profiles(full_name, email, username, profile_image, avatar_url), organizer_roles(name)').eq('organizer_id', orgId),
-      supabase.from('organizer_roles').select('*').eq('organizer_id', orgId),
-      supabase.from('subscriptions').select('*').eq('organizer_id', orgId).order('created_at', { ascending: false }),
-      fetchAllRows((from, to) => supabase.from('transactions').select('*, orders(id)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('tickets').select('*, events(id, title, organizer_id)').eq('events.organizer_id', orgId).order('checked_in_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('agent_sales').select('order_id, agent_user_id, payment_mode, status, quantity, profiles(full_name, email)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)),
-      supabase.from('agent_assignments').select('*, events(*, ticket_tiers(*)), profiles(full_name, email)').eq('organizer_id', orgId).order('created_at', { ascending: false }),
-      fetchAllRows((from, to) => supabase.from('refund_requests').select('*, profiles!customer_id(full_name, email), events(title)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('organizer_withdrawals').select('*').eq('organizer_id', orgId).order('requested_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('commissions').select('amount, status, agent_sales(order_id)').eq('organizer_id', orgId).range(from, to)),
+    const eventRowsPromise: Promise<Event[]> = canViewTicketRows
+      ? fetchAllRows((from, to) => supabase.from('events').select('*, tags, ticket_tiers(id, event_id, name, price, description, ticket_type, consumable_amount, extra_info, expires_at, group_size, quantity, sold, created_at)').eq('organizer_id', orgId).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to)) as unknown as Promise<Event[]>
+      : fetchAllRows<Event>((from, to) => (supabase as any).from('event_checkin_context').select('*').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to))
+    const ev = await eventRowsPromise
+    const [ord, cust, mem, rol, sub, txn, tickets, agentSales, assignments, refunds, payoutRequests, commissionRows] = await Promise.all([
+      canViewSalesData ? fetchAllRows((from, to) => supabase.from('orders').select('*, events(title), profiles(full_name, email)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)) : Promise.resolve([]),
+      canViewSalesData ? fetchAllRows((from, to) => supabase.from('customers').select('*').eq('organizer_id', orgId).order('total_spent', { ascending: false }).range(from, to)) : Promise.resolve([]),
+      canManageEvents ? supabase.from('organizer_members').select('*, profiles(full_name, email, username, profile_image, avatar_url), organizer_roles(name)').eq('organizer_id', orgId) : Promise.resolve({ data: [], error: null }),
+      canManageEvents ? supabase.from('organizer_roles').select('*').eq('organizer_id', orgId) : Promise.resolve({ data: [], error: null }),
+      canViewSalesData ? supabase.from('subscriptions').select('*').eq('organizer_id', orgId).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      canViewSalesData ? fetchAllRows((from, to) => supabase.from('transactions').select('*, orders(id)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)) : Promise.resolve([]),
+      canViewTicketRows ? fetchAllRows((from, to) => supabase.from('tickets').select('*, events(id, title, organizer_id)').eq('events.organizer_id', orgId).order('checked_in_at', { ascending: false }).range(from, to)) : Promise.resolve([]),
+      canViewSalesData ? fetchAllRows((from, to) => supabase.from('agent_sales').select('order_id, agent_user_id, payment_mode, status, quantity, profiles(full_name, email)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)) : Promise.resolve([]),
+      canManageEvents ? supabase.from('agent_assignments').select('*, events(*, ticket_tiers(*)), profiles(full_name, email)').eq('organizer_id', orgId).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      canViewSalesData ? fetchAllRows((from, to) => supabase.from('refund_requests').select('*, profiles!customer_id(full_name, email), events(title)').eq('organizer_id', orgId).order('created_at', { ascending: false }).range(from, to)) : Promise.resolve([]),
+      canViewSalesData ? fetchAllRows((from, to) => supabase.from('organizer_withdrawals').select('*').eq('organizer_id', orgId).order('requested_at', { ascending: false }).range(from, to)) : Promise.resolve([]),
+      canViewSalesData ? fetchAllRows((from, to) => supabase.from('commissions').select('amount, status, agent_sales(order_id)').eq('organizer_id', orgId).range(from, to)) : Promise.resolve([]),
     ])
     const failedQueries = [
       ['team', mem.error], ['roles', rol.error],
@@ -613,7 +621,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
       items.push(item)
       itemsByOrder.set(item.order_id, items)
     })
-    setEvents(ev as Event[])
+    setEvents(ev)
     setOrders(loadedOrders.map(order => ({ ...order, order_items: itemsByOrder.get(order.id) ?? [] })))
     setAgentOrderMeta(Object.fromEntries((agentSales as unknown as AgentOrderMeta[]).map(item => [item.order_id, item])))
     setAgentAssignments((assignments.data ?? []) as AgentAssignment[])
@@ -633,7 +641,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
       setDashboardLoadError(true)
       setDataLoading(false)
     }
-  }, [orgId])
+  }, [orgId, canManageEvents, canViewSalesData, canViewTicketRows])
 
   useEffect(() => { load() }, [load])
 
@@ -743,6 +751,12 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
     counts[order.status] += 1
     return counts
   }, { confirmed: 0, pending: 0, cancelled: 0, refunded: 0 })
+  const orderSummaryStatuses: { status: keyof typeof orderStatusCounts; label: string; tone: string }[] = FEATURES.mvpLaunch
+    ? [{ status: 'confirmed', label: 'Reserved', tone: '#39a981' }, { status: 'pending', label: 'Pending', tone: '#d19a38' }, { status: 'cancelled', label: 'Cancelled', tone: '#d76c6c' }]
+    : [{ status: 'confirmed', label: 'Confirmed', tone: '#39a981' }, { status: 'pending', label: 'Pending', tone: '#d19a38' }, { status: 'cancelled', label: 'Cancelled', tone: '#d76c6c' }, { status: 'refunded', label: 'Refunded', tone: '#668fe0' }]
+  const orderFilterStatuses: { status: OrdersStatusFilter | 'all'; label: string; count: number }[] = FEATURES.mvpLaunch
+    ? [{ status: 'all', label: 'All reservations', count: orders.length }, { status: 'confirmed', label: 'Reserved', count: orderStatusCounts.confirmed }, { status: 'pending', label: 'Pending', count: orderStatusCounts.pending }, { status: 'cancelled', label: 'Cancelled', count: orderStatusCounts.cancelled }]
+    : [{ status: 'all', label: 'All orders', count: orders.length }, { status: 'confirmed', label: 'Confirmed', count: orderStatusCounts.confirmed }, { status: 'pending', label: 'Pending', count: orderStatusCounts.pending }, { status: 'cancelled', label: 'Cancelled', count: orderStatusCounts.cancelled }, { status: 'refunded', label: 'Refunded', count: orderStatusCounts.refunded }]
   const orderPeriodStart = (() => {
     const start = new Date()
     start.setHours(0, 0, 0, 0)
@@ -1095,36 +1109,32 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
       const tierNames = new Map((event?.ticket_tiers ?? []).map(tier => [tier.id, tier.name]))
       const ticketCount = order.order_items?.reduce((sum, item) => sum + item.quantity, 0) || agentOrderMeta[order.id]?.quantity || 0
       const tiers = [...new Set((order.order_items ?? []).map(item => tierNames.get(item.ticket_tier_id) ?? 'Unknown tier'))]
-      return [
-        order.id,
-        (order as any).holder_name ?? (order as any).profiles?.full_name ?? '',
-        (order as any).holder_email ?? (order as any).profiles?.email ?? '',
-        (order as any).events?.title ?? '',
-        ticketCount,
-        tiers.join('; '),
-        agentOrderMeta[order.id]?.profiles?.full_name ?? (agentOrderMeta[order.id] ? 'Agent sale' : 'Customer checkout'),
-        agentOrderMeta[order.id]?.payment_mode ?? order.payment_method ?? '',
-        order.total,
-        order.status,
-        order.created_at,
-      ]
+      const attendeeName = (order as any).holder_name ?? (order as any).profiles?.full_name ?? ''
+      const attendeeEmail = (order as any).holder_email ?? (order as any).profiles?.email ?? ''
+      const eventTitle = (order as any).events?.title ?? ''
+      return FEATURES.mvpLaunch
+        ? [order.id, attendeeName, attendeeEmail, eventTitle, ticketCount, tiers.join('; '), order.status, order.created_at]
+        : [order.id, attendeeName, attendeeEmail, eventTitle, ticketCount, tiers.join('; '), agentOrderMeta[order.id]?.profiles?.full_name ?? (agentOrderMeta[order.id] ? 'Agent sale' : 'Customer checkout'), agentOrderMeta[order.id]?.payment_mode ?? order.payment_method ?? '', order.total, order.status, order.created_at]
     })
-    const csv = [['Order ID', 'Customer', 'Email', 'Event', 'Ticket count', 'Ticket tiers', 'Source', 'Payment method', 'Total', 'Status', 'Created'], ...rows].map(row => row.map(value => {
+    const headers = FEATURES.mvpLaunch
+      ? ['Reservation ID', 'Attendee', 'Email', 'Event', 'Ticket count', 'Ticket tiers', 'Status', 'Created']
+      : ['Order ID', 'Customer', 'Email', 'Event', 'Ticket count', 'Ticket tiers', 'Source', 'Payment method', 'Total', 'Status', 'Created']
+    const csv = [headers, ...rows].map(row => row.map(value => {
       const text = String(value)
-      const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
-      return `"${safeText.replace(/"/g, '""')}"`
+      const safeText = /^[=+\-@\t\r]/.test(text) ? "'" + text : text
+      return '"' + safeText.replace(/"/g, '""') + '"'
     }).join(',')).join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `qpassa-orders-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = 'qpassa-' + (FEATURES.mvpLaunch ? 'reservations' : 'orders') + '-' + new Date().toISOString().slice(0, 10) + '.csv'
     link.click()
     URL.revokeObjectURL(url)
   }
 
   const exportCustomers = () => {
-    const rows = visibleCustomers.map(customer => [customer.full_name ?? '', customer.email ?? '', customer.phone ?? '', customer.total_orders, customer.total_spent, customer.created_at])
-    const csv = [['Customer', 'Email', 'Phone', 'Orders', 'Total spent', 'Joined'], ...rows].map(row => row.map(value => {
+    const rows = visibleCustomers.map(customer => FEATURES.mvpLaunch ? [customer.full_name ?? '', customer.email ?? '', customer.phone ?? '', customer.total_orders, customer.created_at] : [customer.full_name ?? '', customer.email ?? '', customer.phone ?? '', customer.total_orders, customer.total_spent, customer.created_at])
+    const csv = [FEATURES.mvpLaunch ? ['Attendee', 'Email', 'Phone', 'Reservations', 'Member since'] : ['Customer', 'Email', 'Phone', 'Orders', 'Total spent', 'Joined'], ...rows].map(row => row.map(value => {
       const text = String(value)
       const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
       return `"${safeText.replace(/"/g, '""')}"`
@@ -1132,7 +1142,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `qpassa-customers-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `qpassa-${FEATURES.mvpLaunch ? 'attendees' : 'customers'}-${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -1297,15 +1307,15 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
           <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4" onClick={() => setSelectedOrder(null)}>
             <div className="organizer-modal w-full max-w-lg rounded-2xl border p-5" style={{ background: 'var(--card)', borderColor: 'var(--border)' }} onClick={event => event.stopPropagation()}>
               <div className="flex items-start justify-between gap-4 border-b pb-4" style={{ borderColor: 'var(--border)' }}>
-                <div><p className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: 'var(--primary)' }}>Order details</p><h2 className="mt-1 text-xl font-black">{selectedOrder.id.slice(0, 8)}…</h2></div>
+                <div><p className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: 'var(--primary)' }}>{FEATURES.mvpLaunch ? 'Reservation details' : 'Order details'}</p><h2 className="mt-1 text-xl font-black">{selectedOrder.id.slice(0, 8)}…</h2></div>
                 <button onClick={() => setSelectedOrder(null)} className="text-xl" style={{ color: 'var(--muted-foreground)' }}>×</button>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Customer</p><p className="mt-1 font-bold">{customerName}</p><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{customerEmail}</p></div>
+                <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{FEATURES.mvpLaunch ? 'Attendee' : 'Customer'}</p><p className="mt-1 font-bold">{customerName}</p><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{customerEmail}</p></div>
                 <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Event</p><p className="mt-1 font-bold">{(selectedOrder as any).events?.title ?? 'Event'}</p></div>
-                <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Source</p><p className="mt-1 font-bold">{agentSale ? `Agent · ${agentSale.profiles?.full_name ?? 'Sales agent'}` : 'Customer checkout'}</p></div>
+                {FEATURES.mvpLaunch ? <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Reservation type</p><p className="mt-1 font-bold">Free ticket reservation</p></div> : <><div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Source</p><p className="mt-1 font-bold">{agentSale ? `Agent · ${agentSale.profiles?.full_name ?? 'Sales agent'}` : 'Customer checkout'}</p></div>
                 <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Payment</p><p className="mt-1 font-bold capitalize">{agentSale?.payment_mode ?? selectedOrder.payment_method?.replace('_', ' ') ?? 'Pending'}</p></div>
-                <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Total</p><p className="mt-1 font-bold" style={{ color: 'var(--primary)' }}>{formatPrice(selectedOrder.total)}</p></div>
+                <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Total</p><p className="mt-1 font-bold" style={{ color: 'var(--primary)' }}>{formatPrice(selectedOrder.total)}</p></div></>}
                 <div><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>Status</p><div className="mt-1"><Badge label={selectedOrder.status} color={STATUS_COLORS[selectedOrder.status] ?? '#888'} /></div></div>
               </div>
               <div className="mt-5 rounded-xl border p-4" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,0.025)' }}>
@@ -1319,8 +1329,8 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                   return <><p className="mt-1 font-bold">{ticketCount} ticket{ticketCount === 1 ? '' : 's'}</p><p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>{tiers.length ? tiers.join(', ') : 'Tier details unavailable'}</p></>
                 })()}
               </div>
-              {isAwaitingAgentCash && <div className="mt-5 rounded-xl px-4 py-3 text-sm" style={{ background: 'rgba(249,112,21,.1)', color: 'var(--primary)' }}>The agent reported cash received. Confirming this order will create the customer tickets and record the agent commission.</div>}
-              <div className="mt-5 flex justify-end gap-2"><button onClick={() => setSelectedOrder(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold" style={{ background: 'var(--muted)', color: 'var(--foreground)' }}>Close</button>{isAwaitingAgentCash && <button onClick={() => void confirmAgentOrder(selectedOrder)} className="rounded-xl px-4 py-2.5 text-sm font-bold" style={{ background: 'var(--primary)', color: '#000' }}>Confirm cash and issue tickets</button>}</div>
+              {isAwaitingAgentCash && !FEATURES.mvpLaunch && <div className="mt-5 rounded-xl px-4 py-3 text-sm" style={{ background: 'rgba(249,112,21,.1)', color: 'var(--primary)' }}>The agent reported cash received. Confirming this order will create the customer tickets and record the agent commission.</div>}
+              <div className="mt-5 flex justify-end gap-2"><button onClick={() => setSelectedOrder(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold" style={{ background: 'var(--muted)', color: 'var(--foreground)' }}>Close</button>{isAwaitingAgentCash && !FEATURES.mvpLaunch && <button onClick={() => void confirmAgentOrder(selectedOrder)} className="rounded-xl px-4 py-2.5 text-sm font-bold" style={{ background: 'var(--primary)', color: '#000' }}>Confirm cash and issue tickets</button>}</div>
             </div>
           </div>
         )
@@ -1363,7 +1373,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
         searchValue={dashboardSearch}
         onSearchChange={setDashboardSearch}
         onSearch={runDashboardSearch}
-        canCreateEvent={canAccessSection('events')}
+        canCreateEvent={canManageEvents}
         onCreateEvent={openCreateEvent}
         notifications={organizerNotifications}
         onOpenNotification={notification => { void openOrganizerNotification(notification) }}
@@ -1392,33 +1402,19 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
 
           {section === 'overview' && <section className="organizer-overview-page space-y-7">
             <header className="organizer-analytics-page-heading organizer-orders-heading organizer-dashboard-overview-heading">
-              <div className="organizer-analytics-title-block"><h3>{t('Overview')}</h3><p>{t('Your workspace at a glance—events, ticket sales, and recent activity.')}</p></div>
+              <div className="organizer-analytics-title-block"><h3>{t('Overview')}</h3><p>Published events, free reservations, and attendee activity in one place.</p></div>
               <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? t('Updated {{time}}', { time: lastUpdated.toLocaleTimeString() }) : t('Loading workspace activity')}</div>
             </header>
             {isOwner && organizer && ([organizer.name, organizer.description, (organizer as any).organization_email, organizer.phone, organizer.city].filter(value => String(value ?? '').trim()).length < 5) && <aside className="organizer-overview-empty flex flex-wrap items-center justify-between gap-4"><div><strong>Complete your organization profile</strong><p>Use the official setup to update your organization details and submit them for review.</p></div><button type="button" onClick={() => navigate('organizer-setup')}>Open organization setup <ArrowUpRight size={15} /></button></aside>}
             <div className="organizer-overview-stat-grid">
-              <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>{t('Tickets sold')}</small><strong>{canViewOverviewAnalytics ? totalTicketsSold.toLocaleString() : '—'}</strong><span>{canViewOverviewAnalytics ? t('{{count}} still available', { count: overviewTicketsRemaining.toLocaleString() }) : t('Analytics access required')}</span></article>
+              <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>Free reservations</small><strong>{canViewOverviewAnalytics ? totalTicketsSold.toLocaleString() : '—'}</strong><span>{canViewOverviewAnalytics ? 'Tickets reserved across your events' : t('Analytics access required')}</span></article>
               <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><CalendarDays size={17} strokeWidth={1.8} /></span><small>{t('Published events')}</small><strong>{canViewEvents ? publishedEvents : '—'}</strong><span>{canViewEvents ? t('{{count}} total in your workspace', { count: events.length }) : t('Event access required')}</span></article>
-              <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><CircleDollarSign size={17} strokeWidth={1.8} /></span><small>{t('Net ticket revenue')}</small><strong>{canViewOverviewAnalytics || canAccessSection('transactions') ? formatPrice(totalRevenue) : '—'}</strong><span>{canViewOverviewAnalytics || canAccessSection('transactions') ? t('From confirmed ticket orders') : t('Finance access required')}</span></article>
-              <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><UsersRound size={17} strokeWidth={1.8} /></span><small>{t('Customers')}</small><strong>{canViewOverviewCustomers ? customers.length.toLocaleString() : '—'}</strong><span>{canViewOverviewCustomers ? t('{{count}} orders recorded', { count: orders.length.toLocaleString() }) : t('Customer access required')}</span></article>
+              <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>Tickets remaining</small><strong>{canViewEvents ? overviewTicketsRemaining.toLocaleString() : '?'}</strong><span>{canViewEvents ? 'Available across your ticket tiers' : t('Event access required')}</span></article>
+              <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><UsersRound size={17} strokeWidth={1.8} /></span><small>{t('Attendees')}</small><strong>{canViewOverviewCustomers ? customers.length.toLocaleString() : '—'}</strong><span>{canViewOverviewCustomers ? `${orders.length.toLocaleString()} reservations recorded` : t('Customer access required')}</span></article>
             </div>
 
             <div className="organizer-overview-feature-grid">
               <div className="organizer-overview-feature-left">
-              <section className="organizer-overview-wallet-banner" aria-label={t('Wallet overview')}>
-                <div className="organizer-overview-wallet-top">
-                  <span className="organizer-overview-wallet-brand"><span className="organizer-overview-wallet-mark">Q</span><span>{t('QPassa wallet')}</span></span>
-                  <Wallet size={19} strokeWidth={1.7} aria-hidden="true" />
-                </div>
-                <div className="organizer-overview-wallet-balance">
-                  <small>{t('Available balance')}</small>
-                  <strong>{isOwner ? formatPrice(availablePayoutBalance) : t('Owner-managed')}</strong>
-                </div>
-                <div className="organizer-overview-wallet-footer">
-                  <span>{isOwner ? t('Ready for your next payout') : t('Wallet access is managed by the owner')}</span>
-                  {isOwner && <button type="button" onClick={() => selectSection('payouts')} className="organizer-overview-wallet-action">{t('Open wallet')} <ArrowUpRight size={15} /></button>}
-                </div>
-              </section>
 
               <button
                 type="button"
@@ -1428,7 +1424,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                 {nextPublishedEvent?.cover_image && <img className="organizer-overview-next-event-cover" src={nextPublishedEvent.cover_image} alt="" />}
                 <span className="organizer-overview-next-event-copy">
                   <strong>{nextPublishedEvent?.title ?? t('Make your next event happen')}</strong>
-                  <small>{nextPublishedEvent ? `${new Date(nextPublishedEvent.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${nextPublishedEvent.venue}` : t('Create an event and start selling tickets.')}</small>
+                  <small>{nextPublishedEvent ? `${new Date(nextPublishedEvent.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${nextPublishedEvent.venue}` : t('Publish an event and start accepting free reservations.')}</small>
                 </span>
                 <span className="organizer-overview-next-event-action">{nextPublishedEvent ? t('View event') : t('Create event')} <ArrowUpRight size={15} /></span>
               </button>
@@ -1448,12 +1444,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                   </button>}
                   {canAccessSection('orders') && <button type="button" onClick={() => selectSection('orders')}>
                     <span className="organizer-overview-quick-icon"><ClipboardList size={17} /></span>
-                    <span><strong>{t('Review orders')}</strong><small>{t('Check recent ticket sales')}</small></span>
-                    <ArrowUpRight size={16} />
-                  </button>}
-                  {canViewOverviewAnalytics && <button type="button" onClick={() => selectSection('analytics')}>
-                    <span className="organizer-overview-quick-icon"><ChartNoAxesCombined size={17} /></span>
-                    <span><strong>{t('View analytics')}</strong><small>{t('Track revenue and attendance')}</small></span>
+                    <span><strong>Review reservations</strong><small>See attendee bookings and ticket status</small></span>
                     <ArrowUpRight size={16} />
                   </button>}
                 </div>
@@ -1499,8 +1490,8 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                 {events.slice(0, 3).length ? <div className="organizer-overview-event-list">{events.slice(0, 3).map(event => <button key={event.id} type="button" onClick={() => openEventView(event)}><span className="organizer-overview-event-thumb">{event.cover_image ? <img src={event.cover_image} alt="" /> : <CalendarDays size={18} />}</span><span className="min-w-0 flex-1"><strong>{event.title}</strong><small>{formatLocaleDate(event.date, { month: 'short', day: 'numeric', year: 'numeric' })} · {event.venue}</small></span><Badge className="organizer-overview-list-badge" label={event.status} color={STATUS_COLORS[event.status] ?? '#888'} /><ChevronRight size={15} /></button>)}</div> : <div className="organizer-overview-empty"><p>{t('No events yet—your first one can start today.')}</p><button type="button" onClick={openCreateEvent}>{t('Create event')} <Plus size={15} /></button></div>}
               </section>
               {canViewOverviewOrders && <section className="organizer-overview-panel organizer-overview-orders-panel">
-                <div className="organizer-overview-panel-heading"><div><p className="organizer-overview-card-kicker">{t('RECENT ACTIVITY')}</p><h4>{t('Latest orders')}</h4></div><button type="button" onClick={() => selectSection('orders')} aria-label={t('View all orders')}><ArrowUpRight size={17} /></button></div>
-                {orders.slice(0, 3).length ? <div className="organizer-overview-order-list">{orders.slice(0, 3).map(order => <button type="button" key={order.id} onClick={() => { selectSection('orders'); setSelectedOrder(order) }}><span className="organizer-overview-order-icon"><TicketCheck size={16} /></span><span className="min-w-0 flex-1"><strong>{(order as any).profiles?.full_name ?? t('Ticket buyer')}</strong><small>{(order as any).events?.title ?? t('Event ticket')} · {new Date(order.created_at).toLocaleDateString()}</small></span><span className="organizer-overview-order-total">{formatPrice(order.total)}</span></button>)}</div> : <div className="organizer-overview-empty"><p>{t('New ticket orders will show up here.')}</p><button type="button" onClick={() => selectSection('events')}>{t('Explore events')} <ArrowUpRight size={15} /></button></div>}
+                <div className="organizer-overview-panel-heading"><div><p className="organizer-overview-card-kicker">{t('RECENT ACTIVITY')}</p><h4>Recent reservations</h4></div><button type="button" onClick={() => selectSection('orders')} aria-label={t('View all orders')}><ArrowUpRight size={17} /></button></div>
+                {orders.slice(0, 3).length ? <div className="organizer-overview-order-list">{orders.slice(0, 3).map(order => <button type="button" key={order.id} onClick={() => { selectSection('orders'); setSelectedOrder(order) }}><span className="organizer-overview-order-icon"><TicketCheck size={16} /></span><span className="min-w-0 flex-1"><strong>{(order as any).profiles?.full_name ?? t('Ticket buyer')}</strong><small>{(order as any).events?.title ?? t('Event ticket')} · {new Date(order.created_at).toLocaleDateString()}</small></span><span className="organizer-overview-order-total">{order.order_items?.reduce((sum, item) => sum + item.quantity, 0) ?? 0} tickets</span></button>)}</div> : <div className="organizer-overview-empty"><p>Free ticket reservations will appear here.</p><button type="button" onClick={() => selectSection('events')}>View events <ArrowUpRight size={15} /></button></div>}
               </section>}
             </div>
           </section>}
@@ -1726,7 +1717,9 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
 
               {/* ── EVENTS ── */}
               {section === 'events' && (
-                eventWizardId ? eventWizardId === 'new'
+                eventWizardId && !canManageEvents
+                  ? <div className="organizer-event-wizard-loading" role="alert">You do not have permission to create or edit events.</div>
+                : eventWizardId ? eventWizardId === 'new'
                   ? <CreateEventPage orgId={orgId!} onClose={() => selectSection('events')} onCreated={() => { selectSection('events'); void load() }} />
                   : events.find(event => event.id === eventWizardId)
                     ? <CreateEventPage orgId={orgId!} event={events.find(event => event.id === eventWizardId)!} onClose={() => selectSection('events')} onCreated={() => { selectSection('events'); void load() }} />
@@ -1737,7 +1730,10 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                   tickets={checkinTickets}
                   agentOrderMeta={agentOrderMeta}
                   canCheckIn={canCheckIn}
-                  canRecordTransaction={canRecordTransactions}
+                  canEditEvent={canManageEvents}
+                  canViewSalesData={canViewSalesData}
+                  canViewTicketRows={canViewTicketRows}
+                  canRecordTransaction={canRecordTransactions && !FEATURES.mvpLaunch}
                   onTicketsChanged={() => { void load() }}
                   onSaleRecorded={() => { void load() }}
                   loading={dataLoading}
@@ -1747,15 +1743,15 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                 /> :
                 <section className="organizer-events-page">
                   <header className="organizer-analytics-page-heading organizer-orders-heading organizer-events-heading">
-                    <div className="organizer-analytics-title-block"><h3>{t('Events')}</h3><p>{t('Manage event listings, ticket inventory, and event status.')}</p></div>
-                    <div className="organizer-events-header-actions"><button type="button" className="organizer-events-create" onClick={openCreateEvent}><Plus size={17} />{t('Create event')}</button><div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `${t('Updated')} ${lastUpdated.toLocaleTimeString()}` : t('Loading event activity')}</div></div>
+                    <div className="organizer-analytics-title-block"><h3>{t('Events')}</h3><p>{canManageEvents ? t('Manage event listings, ticket inventory, and event status.') : t('Review your assigned events and check in attendees.')}</p></div>
+                    <div className="organizer-events-header-actions">{canManageEvents && <button type="button" className="organizer-events-create" onClick={openCreateEvent}><Plus size={17} />{t('Create event')}</button>}<div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `${t('Updated')} ${lastUpdated.toLocaleTimeString()}` : t('Loading event activity')}</div></div>
                   </header>
 
                   <div className="organizer-overview-stat-grid organizer-events-stat-grid">
                     <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><CalendarDays size={17} strokeWidth={1.8} /></span><small>{t('Total events')}</small><strong>{events.length.toLocaleString()}</strong><span>{t('In your workspace')}</span></article>
                     <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>{t('Published')}</small><strong>{publishedEvents.toLocaleString()}</strong><span>{t('Currently live')}</span></article>
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><UsersRound size={17} strokeWidth={1.8} /></span><small>{t('Tickets sold')}</small><strong>{totalTicketsSold.toLocaleString()}</strong><span>{t('From confirmed orders')}</span></article>
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>{t('Tickets available')}</small><strong>{overviewTicketsRemaining.toLocaleString()}</strong><span>{t('Across all events')}</span></article>
+                    {canViewTicketRows && <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><UsersRound size={17} strokeWidth={1.8} /></span><small>{FEATURES.mvpLaunch ? 'Free reservations' : t('Tickets sold')}</small><strong>{totalTicketsSold.toLocaleString()}</strong><span>{FEATURES.mvpLaunch ? 'Tickets reserved across your events' : t('From confirmed orders')}</span></article>}
+                    {canViewTicketRows && <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>{FEATURES.mvpLaunch ? 'Tickets remaining' : t('Tickets available')}</small><strong>{overviewTicketsRemaining.toLocaleString()}</strong><span>{t('Across all events')}</span></article>}
                   </div>
 
                   <div className="organizer-events-tabs" role="tablist" aria-label={t('Filter events by status')}>
@@ -1776,7 +1772,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                   {filteredEvents.length === 0 ? <div className="organizer-events-empty">
                     <span><CalendarDays size={23} /></span><h2>{events.length ? t('No events match these filters') : t('Your next event starts here')}</h2>
                     <p>{events.length ? t('Try another status, category, or search term.') : t('Create an event page and bring your next experience to life.')}</p>
-                    <button type="button" onClick={() => events.length ? (setEventsFilter('all'), setEventsCategory('all'), setEventsSearch(''), setDashboardSearch('')) : openCreateEvent()}>{events.length ? t('Clear filters') : t('Create your first event')} <ArrowUpRight size={15} /></button>
+                    {(events.length > 0 || canManageEvents) && <button type="button" onClick={() => events.length ? (setEventsFilter('all'), setEventsCategory('all'), setEventsSearch(''), setDashboardSearch('')) : openCreateEvent()}>{events.length ? t('Clear filters') : t('Create your first event')} <ArrowUpRight size={15} /></button>}
                   </div> : <div className="organizer-events-grid">
                     {filteredEvents.map(ev => {
                       const sold = ev.ticket_tiers?.reduce((sum, tier) => sum + tier.sold, 0) ?? 0
@@ -1793,7 +1789,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                             <span className="organizer-event-card-shade" />
                           </button>
                           <span className={`organizer-event-status is-${eventStatus}`}>{eventStatus === 'review' ? 'In review' : eventStatus === 'drafts' ? 'Draft' : eventStatus === 'active' ? 'Published' : eventStatus === 'past' ? 'Past event' : 'Inactive'}</span>
-                          <button type="button" className="organizer-event-more" aria-label={`More actions for ${ev.title}`} aria-expanded={openEventMenu === ev.id} onClick={event => {
+                          {canManageEvents && <button type="button" className="organizer-event-more" aria-label={`More actions for ${ev.title}`} aria-expanded={openEventMenu === ev.id} onClick={event => {
                             if (openEventMenu === ev.id) { setOpenEventMenu(null); return }
                             const rect = event.currentTarget.getBoundingClientRect()
                             const menuWidth = 176
@@ -1806,8 +1802,8 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                             const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth))
                             setEventMenuPosition({ top, left })
                             setOpenEventMenu(ev.id)
-                          }}><MoreHorizontal size={19} /></button>
-                          {openEventMenu === ev.id && eventMenuPosition && createPortal(<div className="organizer-event-menu" role="menu" style={{ top: eventMenuPosition.top, left: eventMenuPosition.left }}>
+                          }}><MoreHorizontal size={19} /></button>}
+                          {canManageEvents && openEventMenu === ev.id && eventMenuPosition && createPortal(<div className="organizer-event-menu" role="menu" style={{ top: eventMenuPosition.top, left: eventMenuPosition.left }}>
                             <button type="button" role="menuitem" onClick={() => { setOpenEventMenu(null); openEventView(ev) }}><EyeIcon size={15} />View details</button>
                             <button type="button" role="menuitem" onClick={() => { setOpenEventMenu(null); openEditEvent(ev) }}><EditIcon size={15} />Edit event</button>
                             <button type="button" role="menuitem" onClick={() => { setOpenEventMenu(null); void toggleEventStatus(ev) }}>{ev.status === 'published' ? <XIcon size={15} /> : <CheckIcon size={15} />}{ev.status === 'published' ? 'Unpublish' : 'Publish'}</button>
@@ -1819,10 +1815,10 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                           <span className="organizer-event-card-category" style={{ '--category-tone': getEventCategoryTone(ev.category || '') } as React.CSSProperties}>{ev.category || 'Event'}</span>
                           <strong>{ev.title || 'Untitled event'}</strong>
                           <span className="organizer-event-card-meta"><span><CalendarDays size={14} />{dateLabel}</span><span><MapPin size={14} />{ev.venue || 'Location to be announced'}</span></span>
-                          <span className="organizer-event-sales">
-                            <span className="organizer-event-sales-label"><b>Ticket sales</b><small>{sold.toLocaleString()} / {capacity.toLocaleString()} sold</small></span>
+                          {canViewTicketRows && <span className="organizer-event-sales">
+                            <span className="organizer-event-sales-label"><b>{FEATURES.mvpLaunch ? 'Free reservations' : 'Ticket sales'}</b><small>{sold.toLocaleString()} / {capacity.toLocaleString()} {FEATURES.mvpLaunch ? 'reserved' : 'sold'}</small></span>
                             <span className="organizer-event-progress"><i style={{ width: `${pct}%` }} /></span>
-                          </span>
+                          </span>}
                         </button>
                       </article>
                     })}
@@ -1835,38 +1831,36 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
               {section === 'orders' && (
                 <div className="organizer-orders-page organizer-analytics-page space-y-5">
                   <header className="organizer-analytics-page-heading organizer-orders-heading">
-                    <div className="organizer-analytics-title-block"><h3>Orders</h3><p>Keep track of ticket purchases across your events.</p></div>
-                    <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Loading order activity'}</div>
+                    <div className="organizer-analytics-title-block"><h3>{FEATURES.mvpLaunch ? 'Reservations' : 'Orders'}</h3><p>{FEATURES.mvpLaunch ? 'Review free reservations for your events. Each attendee can reserve once per event.' : 'Keep track of ticket purchases across your events.'}</p></div>
+                    <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : FEATURES.mvpLaunch ? 'Loading reservations' : 'Loading order activity'}</div>
                   </header>
 
                   <div className="organizer-orders-summary-grid">
-                    {([
-                      ['confirmed', 'Confirmed', '#39a981'], ['pending', 'Pending', '#d19a38'], ['cancelled', 'Cancelled', '#d76c6c'], ['refunded', 'Refunded', '#668fe0'],
-                    ] as const).map(([status, label, tone]) => <button key={status} type="button" className="organizer-orders-summary-card" onClick={() => setOrdersStatusFilter(current => current === status ? 'all' : status)} aria-pressed={ordersStatusFilter === status}>
+                    {orderSummaryStatuses.map(({ status, label, tone }) => <button key={status} type="button" className="organizer-orders-summary-card" onClick={() => setOrdersStatusFilter(current => current === status ? 'all' : status)} aria-pressed={ordersStatusFilter === status}>
                       <span style={{ color: tone }}>{orderStatusCounts[status].toLocaleString()}</span><small>{label}</small>
                     </button>)}
                   </div>
 
                   <section className="organizer-orders-panel">
                     <div className="organizer-orders-toolbar">
-                      <label className="organizer-orders-search"><Search size={16} aria-hidden="true" /><input type="search" value={ordersSearch} onChange={event => setOrdersSearch(event.target.value)} placeholder="Search customer, event or order ID" aria-label="Search orders" />{ordersSearch && <button type="button" onClick={() => setOrdersSearch('')} aria-label="Clear search"><XIcon size={14} /></button>}</label>
+                      <label className="organizer-orders-search"><Search size={16} aria-hidden="true" /><input type="search" value={ordersSearch} onChange={event => setOrdersSearch(event.target.value)} placeholder={FEATURES.mvpLaunch ? 'Search attendee, event or reservation ID' : 'Search customer, event or order ID'} aria-label={FEATURES.mvpLaunch ? 'Search reservations' : 'Search orders'} />{ordersSearch && <button type="button" onClick={() => setOrdersSearch('')} aria-label="Clear search"><XIcon size={14} /></button>}</label>
                       <div className="organizer-orders-toolbar-actions">
-                        <div className="organizer-orders-period-filter" role="group" aria-label="Filter orders by date">
-                          {([['all', 'All time'], ['day', 'Today'], ['week', 'This week'], ['month', 'This month']] as const).map(([period, label]) => <button key={period} type="button" aria-pressed={ordersPeriod === period} onClick={() => setOrdersPeriod(period)}>{label}</button>)}
+                        <div className="organizer-orders-period-filter" role="group" aria-label={FEATURES.mvpLaunch ? 'Filter reservations by date' : 'Filter orders by date'}>
+                          {([['all', FEATURES.mvpLaunch ? 'All dates' : 'All time'], ['day', 'Today'], ['week', 'This week'], ['month', 'This month']] as const).map(([period, label]) => <button key={period} type="button" aria-pressed={ordersPeriod === period} onClick={() => setOrdersPeriod(period)}>{label}</button>)}
                         </div>
                         <button type="button" className="organizer-orders-refresh" onClick={() => void load()} disabled={dataLoading}><RotateCcw size={14} />{dataLoading ? 'Refreshing' : 'Refresh'}</button>
                         <button type="button" className="organizer-orders-export" onClick={exportOrders} disabled={!visibleOrders.length}><Download size={14} />Export CSV</button>
                       </div>
                     </div>
 
-                    <div className="organizer-orders-status-filters" role="group" aria-label="Filter orders by status">
-                      {([['all', 'All orders', orders.length], ['confirmed', 'Confirmed', orderStatusCounts.confirmed], ['pending', 'Pending', orderStatusCounts.pending], ['cancelled', 'Cancelled', orderStatusCounts.cancelled], ['refunded', 'Refunded', orderStatusCounts.refunded]] as const).map(([status, label, count]) => <button key={status} type="button" aria-pressed={ordersStatusFilter === status} onClick={() => setOrdersStatusFilter(status)}>{label}<span>{count}</span></button>)}
-                      <span className="organizer-orders-visible-count">Showing {visibleOrders.length} of {orders.length}</span>
+                    <div className="organizer-orders-status-filters" role="group" aria-label={FEATURES.mvpLaunch ? 'Filter reservations by status' : 'Filter orders by status'}>
+                      {orderFilterStatuses.map(({ status, label, count }) => <button key={status} type="button" aria-pressed={ordersStatusFilter === status} onClick={() => setOrdersStatusFilter(status === 'all' ? 'all' : status)}>{label}<span>{count}</span></button>)}
+                      <span className="organizer-orders-visible-count">Showing {visibleOrders.length} of {orders.length} {FEATURES.mvpLaunch ? 'reservations' : 'orders'}</span>
                     </div>
 
                     <div className="organizer-orders-table-wrap">
                       <table className="organizer-orders-table">
-                        <thead><tr>{['Order', 'Customer', 'Event', 'Tickets', 'Source', 'Method', 'Total', 'Status', 'Date', ''].map((h, index) => <th key={`${h}-${index}`} scope="col">{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
+                        <thead><tr>{(FEATURES.mvpLaunch ? ['Reservation', 'Attendee', 'Event', 'Tickets', 'Status', 'Date', ''] : ['Order', 'Customer', 'Event', 'Tickets', 'Source', 'Method', 'Total', 'Status', 'Date', '']).map((h, index) => <th key={`${h}-${index}`} scope="col">{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
                         <tbody>
                         {visibleOrders.map(o => {
                           const event = events.find(item => item.id === o.event_id)
@@ -1880,16 +1874,18 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                             <td><span className="organizer-orders-customer"><strong>{customerName}</strong><small>{(o as any).holder_email ?? (o as any).profiles?.email ?? 'Customer'}</small></span></td>
                             <td><span className="organizer-orders-event">{(o as any).events?.title ?? '—'}</span></td>
                             <td><span className="organizer-orders-ticket-count">{ticketCount} ticket{ticketCount === 1 ? '' : 's'}</span><small className="organizer-orders-ticket-tiers">{tiers.length ? tiers.join(', ') : 'Tier details unavailable'}</small></td>
-                            <td><span className="organizer-orders-source">{agentOrderMeta[o.id] ? agentOrderMeta[o.id].profiles?.full_name ?? 'Agent sale' : 'Online checkout'}</span></td>
-                            <td><span className="organizer-orders-method">{(agentOrderMeta[o.id]?.payment_mode ?? o.payment_method?.replace(/_/g, ' ') ?? '—')}</span></td>
-                            <td><strong className="organizer-orders-total">{formatPrice(o.total)}</strong></td>
+                            {!FEATURES.mvpLaunch && <>
+                              <td><span className="organizer-orders-source">{agentOrderMeta[o.id] ? agentOrderMeta[o.id].profiles?.full_name ?? 'Agent sale' : 'Online checkout'}</span></td>
+                              <td><span className="organizer-orders-method">{agentOrderMeta[o.id]?.payment_mode ?? o.payment_method?.replace(/_/g, ' ') ?? '?'}</span></td>
+                              <td><strong className="organizer-orders-total">{formatPrice(o.total)}</strong></td>
+                            </>}
                             <td><Badge className="organizer-orders-status" label={o.status} color={STATUS_COLORS[o.status] ?? '#888'} /></td>
                             <td><span className="organizer-orders-date">{new Date(o.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span></td>
                             <td><button type="button" onClick={() => setSelectedOrder(o)} className="organizer-orders-view">View</button></td>
                           </tr>
                           )
                         })}
-                        {visibleOrders.length === 0 && <tr><td colSpan={10} className="organizer-orders-empty"><span><ClipboardList size={20} /></span><strong>{orders.length ? 'No orders match your filters' : 'No orders yet'}</strong><small>{orders.length ? 'Try another search or filter to see more orders.' : 'Your ticket purchases will appear here as they come in.'}</small>{(ordersSearch || ordersStatusFilter !== 'all' || ordersPeriod !== 'all') && <button type="button" onClick={() => { setOrdersSearch(''); setOrdersStatusFilter('all'); setOrdersPeriod('all') }}>Clear filters</button>}</td></tr>}
+                        {visibleOrders.length === 0 && <tr><td colSpan={FEATURES.mvpLaunch ? 7 : 10} className="organizer-orders-empty"><span><ClipboardList size={20} /></span><strong>{orders.length ? `No ${FEATURES.mvpLaunch ? 'reservations' : 'orders'} match your filters` : `No ${FEATURES.mvpLaunch ? 'reservations' : 'orders'} yet`}</strong><small>{orders.length ? 'Try another search or filter to see more.' : FEATURES.mvpLaunch ? 'Free ticket reservations for your events will appear here.' : 'Your ticket purchases will appear here as they come in.'}</small>{(ordersSearch || ordersStatusFilter !== 'all' || ordersPeriod !== 'all') && <button type="button" onClick={() => { setOrdersSearch(''); setOrdersStatusFilter('all'); setOrdersPeriod('all') }}>Clear filters</button>}</td></tr>}
                       </tbody>
                     </table>
                   </div>
@@ -1900,14 +1896,14 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                       const agentSale = agentOrderMeta[order.id]
                       const ticketCount = order.order_items?.reduce((sum, item) => sum + item.quantity, 0) || agentSale?.quantity || 0
                       return <article className="organizer-order-responsive-card" key={order.id}>
-                        <div className="organizer-order-responsive-top"><div><span className="organizer-orders-id">#{order.id.slice(0, 8)}</span><strong>{formatPrice(order.total)}</strong></div><Badge className="organizer-orders-status" label={order.status} color={STATUS_COLORS[order.status] ?? '#888'} /></div>
+                        <div className="organizer-order-responsive-top"><div><span className="organizer-orders-id">#{order.id.slice(0, 8)}</span>{!FEATURES.mvpLaunch && <strong>{formatPrice(order.total)}</strong>}</div><Badge className="organizer-orders-status" label={order.status} color={STATUS_COLORS[order.status] ?? '#888'} /></div>
                         <h4>{customerName}</h4>
                         <p>{eventTitle}</p>
-                        <div className="organizer-order-responsive-meta"><span>{ticketCount} ticket{ticketCount === 1 ? '' : 's'}</span><span>{new Date(order.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span><span>{agentSale?.payment_mode ?? order.payment_method?.replace(/_/g, ' ') ?? 'Online'}</span></div>
-                        <button type="button" onClick={() => setSelectedOrder(order)} className="organizer-orders-view">View order</button>
+                        <div className="organizer-order-responsive-meta"><span>{ticketCount} ticket{ticketCount === 1 ? '' : 's'}</span><span>{new Date(order.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>{!FEATURES.mvpLaunch && <span>{agentSale?.payment_mode ?? order.payment_method?.replace(/_/g, ' ') ?? 'Online'}</span>}</div>
+                        <button type="button" onClick={() => setSelectedOrder(order)} className="organizer-orders-view">{FEATURES.mvpLaunch ? 'View reservation' : 'View order'}</button>
                       </article>
                     })}
-                    {visibleOrders.length === 0 && <div className="organizer-orders-empty"><span><ClipboardList size={20} /></span><strong>{orders.length ? 'No orders match your filters' : 'No orders yet'}</strong><small>{orders.length ? 'Try another search or filter to see more orders.' : 'Your ticket purchases will appear here as they come in.'}</small>{(ordersSearch || ordersStatusFilter !== 'all' || ordersPeriod !== 'all') && <button type="button" onClick={() => { setOrdersSearch(''); setOrdersStatusFilter('all'); setOrdersPeriod('all') }}>Clear filters</button>}</div>}
+                    {visibleOrders.length === 0 && <div className="organizer-orders-empty"><span><ClipboardList size={20} /></span><strong>{orders.length ? `No ${FEATURES.mvpLaunch ? 'reservations' : 'orders'} match your filters` : `No ${FEATURES.mvpLaunch ? 'reservations' : 'orders'} yet`}</strong><small>{orders.length ? 'Try another search or filter to see more.' : FEATURES.mvpLaunch ? 'Free ticket reservations for your events will appear here.' : 'Your ticket purchases will appear here as they come in.'}</small>{(ordersSearch || ordersStatusFilter !== 'all' || ordersPeriod !== 'all') && <button type="button" onClick={() => { setOrdersSearch(''); setOrdersStatusFilter('all'); setOrdersPeriod('all') }}>Clear filters</button>}</div>}
                   </div>
                   </section>
                 </div>
@@ -1917,50 +1913,45 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
               {section === 'customers' && (
                 <div className="organizer-customers-page organizer-analytics-page space-y-5">
                   <header className="organizer-analytics-page-heading organizer-orders-heading">
-                    <div className="organizer-analytics-title-block"><h3>Customers</h3><p>Get to know the people showing up for your events.</p></div>
-                    <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Customer list'}</div>
+                    <div className="organizer-analytics-title-block"><h3>{FEATURES.mvpLaunch ? 'Attendees' : 'Customers'}</h3><p>{FEATURES.mvpLaunch ? 'See the people who have reserved tickets for your events.' : 'Get to know the people showing up for your events.'}</p></div>
+                    <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : FEATURES.mvpLaunch ? 'Attendee list' : 'Customer list'}</div>
                   </header>
 
-                  <div className="organizer-orders-summary-grid organizer-customers-summary-grid">
-                    <article className="organizer-orders-summary-card"><span>{customers.length.toLocaleString()}</span><small>Total customers</small></article>
-                    <article className="organizer-orders-summary-card"><span>{customers.filter(customer => customer.total_orders > 1).length.toLocaleString()}</span><small>Returning customers</small></article>
-                    <article className="organizer-orders-summary-card"><span>{formatPrice(customers.reduce((sum, customer) => sum + customer.total_spent, 0))}</span><small>Total customer spend</small></article>
-                    <article className="organizer-orders-summary-card"><span>{customers.length ? formatPrice(Math.round(customers.reduce((sum, customer) => sum + customer.total_spent, 0) / customers.length)) : '—'}</span><small>Average spend</small></article>
-                  </div>
+                  <div className="organizer-orders-summary-grid organizer-customers-summary-grid">{FEATURES.mvpLaunch ? <><article className="organizer-orders-summary-card"><span>{customers.length.toLocaleString()}</span><small>Total attendees</small></article><article className="organizer-orders-summary-card"><span>{customers.reduce((sum, customer) => sum + customer.total_orders, 0).toLocaleString()}</span><small>Reservations</small></article><article className="organizer-orders-summary-card"><span>{customers.filter(customer => customer.total_orders > 1).length.toLocaleString()}</span><small>Attendees at multiple events</small></article></> : <><article className="organizer-orders-summary-card"><span>{customers.length.toLocaleString()}</span><small>Total customers</small></article><article className="organizer-orders-summary-card"><span>{customers.filter(customer => customer.total_orders > 1).length.toLocaleString()}</span><small>Returning customers</small></article><article className="organizer-orders-summary-card"><span>{formatPrice(customers.reduce((sum, customer) => sum + customer.total_spent, 0))}</span><small>Total customer spend</small></article><article className="organizer-orders-summary-card"><span>{customers.length ? formatPrice(Math.round(customers.reduce((sum, customer) => sum + customer.total_spent, 0) / customers.length)) : '?'}</span><small>Average spend</small></article></>}</div>
 
                   <section className="organizer-orders-panel organizer-customers-panel">
                     <div className="organizer-orders-toolbar">
-                      <label className="organizer-orders-search"><Search size={16} aria-hidden="true" /><input type="search" value={customersSearch} onChange={event => setCustomersSearch(event.target.value)} placeholder="Search name, email or phone" aria-label="Search customers" />{customersSearch && <button type="button" onClick={() => setCustomersSearch('')} aria-label="Clear search"><XIcon size={14} /></button>}</label>
+                      <label className="organizer-orders-search"><Search size={16} aria-hidden="true" /><input type="search" value={customersSearch} onChange={event => setCustomersSearch(event.target.value)} placeholder={FEATURES.mvpLaunch ? 'Search attendee name, email or phone' : 'Search name, email or phone'} aria-label={FEATURES.mvpLaunch ? 'Search attendees' : 'Search customers'} />{customersSearch && <button type="button" onClick={() => setCustomersSearch('')} aria-label="Clear search"><XIcon size={14} /></button>}</label>
                       <div className="organizer-orders-toolbar-actions">
-                        <div className="organizer-orders-period-filter" role="group" aria-label="Filter customers by join date">
+                        <div className="organizer-orders-period-filter" role="group" aria-label={FEATURES.mvpLaunch ? 'Filter attendees by reservation date' : 'Filter customers by join date'}>
                           {([['all', 'All time'], ['day', 'Today'], ['week', 'This week'], ['month', 'This month']] as const).map(([period, label]) => <button key={period} type="button" aria-pressed={customersPeriod === period} onClick={() => setCustomersPeriod(period)}>{label}</button>)}
                         </div>
                         <button type="button" className="organizer-orders-export" onClick={exportCustomers} disabled={!visibleCustomers.length}><Download size={14} />Export CSV</button>
                       </div>
                     </div>
-                    <div className="organizer-customers-results"><span>{visibleCustomers.length} of {customers.length} customers</span></div>
+                    <div className="organizer-customers-results"><span>{visibleCustomers.length} of {customers.length} {FEATURES.mvpLaunch ? 'attendees' : 'customers'}</span></div>
 
                     <div className="organizer-customers-table-wrap">
                       <table className="organizer-orders-table organizer-customers-table">
-                        <thead><tr>{['Customer', 'Contact', 'Orders', 'Total spent', 'Customer since'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                        <thead><tr>{(FEATURES.mvpLaunch ? ['Attendee', 'Contact', 'Reservations', 'Member since'] : ['Customer', 'Contact', 'Orders', 'Total spent', 'Customer since']).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
                         <tbody>{visibleCustomers.map(customer => <tr key={customer.id}>
-                          <td><span className="organizer-customers-name"><strong>{customer.full_name || 'Unnamed customer'}</strong><small>Customer account</small></span></td>
+                          <td><span className="organizer-customers-name"><strong>{customer.full_name || 'Unnamed customer'}</strong><small>{FEATURES.mvpLaunch ? 'Attendee account' : 'Customer account'}</small></span></td>
                           <td><span className="organizer-customers-contact"><strong>{customer.email || '—'}</strong><small>{customer.phone || 'Phone not provided'}</small></span></td>
                           <td><span className="organizer-customers-order-count">{customer.total_orders.toLocaleString()}</span></td>
-                          <td><strong className="organizer-orders-total">{formatPrice(customer.total_spent)}</strong></td>
+                          {!FEATURES.mvpLaunch && <td><strong className="organizer-orders-total">{formatPrice(customer.total_spent)}</strong></td>}
                           <td><span className="organizer-orders-date">{new Date(customer.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span></td>
                         </tr>)}
-                        {visibleCustomers.length === 0 && <tr><td colSpan={5} className="organizer-orders-empty"><span><UsersRound size={20} /></span><strong>{customers.length ? 'No customers match your search' : 'No customers yet'}</strong><small>{customers.length ? 'Try another name, email, phone number, or date range.' : 'Your ticket buyers will appear here.'}</small>{(customersSearch || customersPeriod !== 'all') && <button type="button" onClick={() => { setCustomersSearch(''); setCustomersPeriod('all') }}>Clear filters</button>}</td></tr>}</tbody>
+                        {visibleCustomers.length === 0 && <tr><td colSpan={FEATURES.mvpLaunch ? 4 : 5} className="organizer-orders-empty"><span><UsersRound size={20} /></span><strong>{customers.length ? `No ${FEATURES.mvpLaunch ? 'attendees' : 'customers'} match your search` : `No ${FEATURES.mvpLaunch ? 'attendees' : 'customers'} yet`}</strong><small>{customers.length ? 'Try another name, email, phone number, or date range.' : FEATURES.mvpLaunch ? 'Attendees who reserve free tickets will appear here.' : 'Your ticket buyers will appear here.'}</small>{(customersSearch || customersPeriod !== 'all') && <button type="button" onClick={() => { setCustomersSearch(''); setCustomersPeriod('all') }}>Clear filters</button>}</td></tr>}</tbody>
                       </table>
                     </div>
 
                     <div className="organizer-customers-mobile-list">
                       {visibleCustomers.map(customer => <article key={customer.id} className="organizer-customers-mobile-card">
-                        <div className="organizer-customers-mobile-heading"><span className="organizer-customers-mobile-avatar">{(customer.full_name || 'C').trim().charAt(0).toUpperCase()}</span><span className="organizer-customers-name"><strong>{customer.full_name || 'Unnamed customer'}</strong><small>Joined {new Date(customer.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</small></span></div>
+                        <div className="organizer-customers-mobile-heading"><span className="organizer-customers-mobile-avatar">{(customer.full_name || 'C').trim().charAt(0).toUpperCase()}</span><span className="organizer-customers-name"><strong>{customer.full_name || 'Unnamed customer'}</strong><small>{FEATURES.mvpLaunch ? 'Attendee since' : 'Customer since'} {new Date(customer.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</small></span></div>
                         <div className="organizer-customers-mobile-contact"><span>{customer.email || 'Email not provided'}</span><span>{customer.phone || 'Phone not provided'}</span></div>
-                        <div className="organizer-customers-mobile-stats"><span><small>Orders</small><strong>{customer.total_orders.toLocaleString()}</strong></span><span><small>Total spent</small><strong>{formatPrice(customer.total_spent)}</strong></span></div>
+                        <div className="organizer-customers-mobile-stats"><span><small>{FEATURES.mvpLaunch ? 'Reservations' : 'Orders'}</small><strong>{customer.total_orders.toLocaleString()}</strong></span>{!FEATURES.mvpLaunch && <span><small>Total spent</small><strong>{formatPrice(customer.total_spent)}</strong></span>}</div>
                       </article>)}
-                      {visibleCustomers.length === 0 && <div className="organizer-orders-empty"><span><UsersRound size={20} /></span><strong>{customers.length ? 'No customers match your search' : 'No customers yet'}</strong><small>{customers.length ? 'Try another search or date range.' : 'Your ticket buyers will appear here.'}</small></div>}
+                      {visibleCustomers.length === 0 && <div className="organizer-orders-empty"><span><UsersRound size={20} /></span><strong>{customers.length ? `No ${FEATURES.mvpLaunch ? 'attendees' : 'customers'} match your search` : `No ${FEATURES.mvpLaunch ? 'attendees' : 'customers'} yet`}</strong><small>{customers.length ? 'Try another search or date range.' : FEATURES.mvpLaunch ? 'Attendees who reserve free tickets will appear here.' : 'Your ticket buyers will appear here.'}</small></div>}
                     </div>
                   </section>
                 </div>
@@ -2013,14 +2004,14 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
               {section === 'members' && (
                 <div className="organizer-members-page organizer-analytics-page space-y-5">
                   <header className="organizer-analytics-page-heading organizer-orders-heading">
-                    <div className="organizer-analytics-title-block"><h3>Members</h3><p>Manage the people who help bring your events to life.</p></div>
-                    <div className="organizer-members-header-actions">{isOwner && <><button type="button" className="organizer-orders-export" onClick={() => setShowInviteMember(true)}><Plus size={14} />Invite member</button><button type="button" className="organizer-members-secondary-action" onClick={() => setShowInviteAgent(true)}><UsersRound size={14} />Invite agent</button></>}<div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Team activity'}</div></div>
+                    <div className="organizer-analytics-title-block"><h3>{FEATURES.mvpLaunch ? 'Team' : 'Members'}</h3><p>Manage team access to event updates, attendee reservations, and check-in.</p></div>
+                    <div className="organizer-members-header-actions">{isOwner && <><button type="button" className="organizer-orders-export" onClick={() => setShowInviteMember(true)}><Plus size={14} />Invite team member</button>{!FEATURES.mvpLaunch && <button type="button" className="organizer-members-secondary-action" onClick={() => setShowInviteAgent(true)}><UsersRound size={14} />Invite agent</button>}</>}<div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : 'Team activity'}</div></div>
                   </header>
                   <div className="organizer-orders-summary-grid organizer-community-summary-grid">
                     <article className="organizer-orders-summary-card"><span>{members.filter(member => member.status !== 'pending').length.toLocaleString()}</span><small>Team members</small></article>
                     <article className="organizer-orders-summary-card"><span>{members.filter(member => member.status === 'active').length.toLocaleString()}</span><small>Active</small></article>
                     <article className="organizer-orders-summary-card"><span>{members.filter(member => member.status === 'pending').length.toLocaleString()}</span><small>Invitations</small></article>
-                    <article className="organizer-orders-summary-card"><span>{agentAssignments.filter(assignment => assignment.status === 'active').length.toLocaleString()}</span><small>Active agents</small></article>
+                    <article className="organizer-orders-summary-card"><span>{FEATURES.mvpLaunch ? publishedEvents.toLocaleString() : agentAssignments.filter(assignment => assignment.status === 'active').length.toLocaleString()}</span><small>{FEATURES.mvpLaunch ? 'Published events' : 'Active agents'}</small></article>
                   </div>
                   <section className="organizer-orders-panel organizer-community-panel">
                     <div className="organizer-members-toolbar">
@@ -2042,9 +2033,9 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                             <td><span className="organizer-community-person"><span className="organizer-community-avatar">{(member as any).profiles?.avatar_url || (member as any).profiles?.profile_image ? <img src={(member as any).profiles?.avatar_url ?? (member as any).profiles?.profile_image} alt="" /> : fullName[0]?.toUpperCase() ?? '?'}</span><span className="organizer-community-member-copy"><strong>{fullName}</strong><small>{email}</small></span></span></td>
                             <td>{isOwner ? <select value={member.role_id ?? ''} onChange={event => void updateMemberRole(member.id, event.target.value)} className="organizer-members-role-select" aria-label={`Role for ${fullName}`}><option value="">Select role</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select> : <span className="organizer-community-username">{(member as any).organizer_roles?.name ?? '—'}</span>}</td>
                             <td><Badge className="organizer-orders-status organizer-community-badge" label={member.status} color={STATUS_COLORS[member.status] ?? '#888'} /></td>
-                            {isOwner && <td><div className="organizer-members-actions">{member.status === 'pending' && <button type="button" onClick={() => void updateMemberStatus(member.id, 'active')}>Activate</button>}{assignedAgent.map(assignment => <button key={assignment.id} type="button" onClick={() => setEditingAgentAssignment(assignment)}>Agent settings</button>)}<button type="button" className="is-muted" onClick={() => member.status === 'active' ? void updateMemberStatus(member.id, 'inactive') : void deleteMember(member.id)}>{member.status === 'active' ? 'Deactivate' : 'Remove'}</button></div></td>}
+                            {isOwner && <td><div className="organizer-members-actions">{member.status === 'pending' && <button type="button" onClick={() => void updateMemberStatus(member.id, 'active')}>Activate</button>}{!FEATURES.mvpLaunch && assignedAgent.map(assignment => <button key={assignment.id} type="button" onClick={() => setEditingAgentAssignment(assignment)}>Agent settings</button>)}<button type="button" className="is-muted" onClick={() => member.status === 'active' ? void updateMemberStatus(member.id, 'inactive') : void deleteMember(member.id)}>{member.status === 'active' ? 'Deactivate' : 'Remove'}</button></div></td>}
                           </tr>
-                        })}{visibleTeamMembers.length === 0 && <tr><td colSpan={isOwner ? 4 : 3} className="organizer-orders-empty"><span><UsersRound size={20} /></span><strong>{teamTab === 'invitations' ? 'No invitations found' : 'No team members found'}</strong><small>{teamSearch ? 'Try a different name or email.' : teamTab === 'invitations' ? 'Invitations you send will be listed here.' : 'Invite collaborators to help manage your events.'}</small>{teamSearch && <button type="button" onClick={() => setTeamSearch('')}>Clear search</button>}</td></tr>}</tbody>
+                        })}{visibleTeamMembers.length === 0 && <tr><td colSpan={isOwner ? 4 : 3} className="organizer-orders-empty"><span><UsersRound size={20} /></span><strong>{teamTab === 'invitations' ? 'No invitations found' : 'No team members found'}</strong><small>{teamSearch ? 'Try a different name or email.' : teamTab === 'invitations' ? 'Invitations you send will be listed here.' : 'Invite collaborators to help manage events and check-in.'}</small>{teamSearch && <button type="button" onClick={() => setTeamSearch('')}>Clear search</button>}</td></tr>}</tbody>
                       </table>
                     </div>
                     <div className="organizer-community-mobile-list">{visibleTeamMembers.map(member => {
@@ -2054,7 +2045,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                       return <article className="organizer-community-mobile-card" key={member.id}>
                         <div className="organizer-community-mobile-member-top"><span className="organizer-community-person"><span className="organizer-community-avatar">{(member as any).profiles?.avatar_url || (member as any).profiles?.profile_image ? <img src={(member as any).profiles?.avatar_url ?? (member as any).profiles?.profile_image} alt="" /> : fullName[0]?.toUpperCase() ?? '?'}</span><span className="organizer-community-mobile-copy"><strong>{fullName}</strong><small>{email}</small></span></span><Badge className="organizer-orders-status organizer-community-badge" label={member.status} color={STATUS_COLORS[member.status] ?? '#888'} /></div>
                         <div className="organizer-community-mobile-role">{isOwner ? <label>Role<select value={member.role_id ?? ''} onChange={event => void updateMemberRole(member.id, event.target.value)} className="organizer-members-role-select" aria-label={`Role for ${fullName}`}><option value="">Select role</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label> : <span>{(member as any).organizer_roles?.name ?? 'No role assigned'}</span>}</div>
-                        {isOwner && <div className="organizer-members-actions">{member.status === 'pending' && <button type="button" onClick={() => void updateMemberStatus(member.id, 'active')}>Activate</button>}{assignedAgent.map(assignment => <button key={assignment.id} type="button" onClick={() => setEditingAgentAssignment(assignment)}>Agent settings</button>)}<button type="button" className="is-muted" onClick={() => member.status === 'active' ? void updateMemberStatus(member.id, 'inactive') : void deleteMember(member.id)}>{member.status === 'active' ? 'Deactivate' : 'Remove'}</button></div>}
+                        {isOwner && <div className="organizer-members-actions">{member.status === 'pending' && <button type="button" onClick={() => void updateMemberStatus(member.id, 'active')}>Activate</button>}{!FEATURES.mvpLaunch && assignedAgent.map(assignment => <button key={assignment.id} type="button" onClick={() => setEditingAgentAssignment(assignment)}>Agent settings</button>)}<button type="button" className="is-muted" onClick={() => member.status === 'active' ? void updateMemberStatus(member.id, 'inactive') : void deleteMember(member.id)}>{member.status === 'active' ? 'Deactivate' : 'Remove'}</button></div>}
                       </article>
                     })}{visibleTeamMembers.length === 0 && <div className="organizer-orders-empty"><span><UsersRound size={20} /></span><strong>{teamTab === 'invitations' ? 'No invitations found' : 'No team members found'}</strong><small>{teamSearch ? 'Try a different name or email.' : 'Invite collaborators to help manage your events.'}</small></div>}</div>
                   </section>
@@ -2134,7 +2125,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
 
                   <div className="organizer-settings-guides">
                     <article><span className="organizer-settings-guide-icon"><CalendarDays size={16} /></span><div><small>TEAM WORKFLOW</small><strong>Delegate event operations</strong><p>Invite a team member and assign an event role to share day-to-day event tasks.</p><button type="button" onClick={() => selectSection('members')}>Manage team <ArrowUpRight size={13} /></button></div></article>
-                    <article><span className="organizer-settings-guide-icon"><Shield size={16} /></span><div><small>ACCESS CONTROL</small><strong>Keep finance access owner-managed</strong><p>Wallet and payout actions stay with the organization owner; team members can be granted statement access separately.</p><button type="button" onClick={() => selectSection('payouts')}>Review wallet access <ArrowUpRight size={13} /></button></div></article>
+                    <article><span className="organizer-settings-guide-icon"><Shield size={16} /></span><div><small>ACCESS CONTROL</small><strong>Protect event operations</strong><p>Only active organizers and authorized check-in team members can access the event tools assigned to their role.</p><button type="button" onClick={() => selectSection('members')}>Review team access <ArrowUpRight size={13} /></button></div></article>
                   </div>
                   </>}
 
@@ -2160,7 +2151,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                     <div className="organizer-settings-security-grid">
                       <article><span className="organizer-settings-security-icon"><KeyIcon size={17} /></span><div><strong>Passwordless sign-in</strong><p>A fresh one-time code is sent to your email every time you sign in.</p></div></article>
                       <article><span className="organizer-settings-security-icon"><UserRound size={17} /></span><div><strong>Account profile</strong><p>Signed in as {profile?.email || user?.email || 'your account'}.</p></div><button type="button" onClick={() => navigate('dashboard')}>Back to dashboard <ArrowUpRight size={14} /></button></article>
-                      <article><span className="organizer-settings-security-icon"><Wallet size={17} /></span><div><strong>Finance access</strong><p>Wallet and payout access is restricted to the organization owner.</p></div>{isOwner ? <button type="button" onClick={() => selectSection('payouts')}>Open wallet <ArrowUpRight size={14} /></button> : <span className="organizer-settings-owner-note">Owner managed</span>}</article>
+                      <article><span className="organizer-settings-security-icon"><Shield size={17} /></span><div><strong>Team permissions</strong><p>Check-in access is limited to active team members with the required event permission.</p></div><button type="button" onClick={() => selectSection('members')}>Manage team <ArrowUpRight size={14} /></button></article>
                     </div>
                   </section>}
                 </div>

@@ -8,6 +8,7 @@ import CheckInPanel from './CheckInPage'
 import { currentLocale, formatLocaleDate } from '../lib/locale'
 import { RichTextContent } from '../components/RichTextEditor'
 import i18n from '../lib/i18n'
+import { FEATURES } from '../lib/features'
 
 type Props = {
   event: Event | null
@@ -16,6 +17,9 @@ type Props = {
   tickets: Ticket[]
   agentOrderMeta: Record<string, { payment_mode: string }>
   canCheckIn: boolean
+  canEditEvent: boolean
+  canViewSalesData: boolean
+  canViewTicketRows: boolean
   canRecordTransaction: boolean
   onTicketsChanged: () => void
   onSaleRecorded: () => void
@@ -54,7 +58,7 @@ function TrafficChart({ orders }: { orders: Order[] }) {
   }), [orders])
   const max = Math.max(...points.map(point => point.count), 1)
 
-        return <div className="mt-4 grid h-36 grid-cols-7 items-end gap-2" aria-label={i18n.t('Ticket order activity for the past seven days')}>
+        return <div className="mt-4 grid h-36 grid-cols-7 items-end gap-2" aria-label={FEATURES.mvpLaunch ? 'Free reservation activity for the past seven days' : i18n.t('Ticket order activity for the past seven days')}>
     {points.map(point => <div key={point.label} className="flex h-full flex-col items-center justify-end gap-2">
       <span className="text-[10px] font-bold" style={{ color: 'var(--muted-foreground)' }}>{point.count}</span>
       <div className="flex w-full flex-1 items-end"><div className="w-full rounded-t-md" style={{ height: `${point.count ? Math.max(10, point.count / max * 100) : 4}%`, background: 'linear-gradient(180deg, var(--primary), rgba(249,112,21,.28))' }} /></div>
@@ -86,7 +90,7 @@ function TicketCircle({ capacity, reserved, scanned }: { capacity: number; reser
   </div>
 }
 
-export default function OrganizerEventViewPage({ event, orders, netRevenueByOrder = {}, tickets, agentOrderMeta, canCheckIn, canRecordTransaction, onTicketsChanged, onSaleRecorded, loading, onBack, onEdit, navigate }: Props) {
+export default function OrganizerEventViewPage({ event, orders, netRevenueByOrder = {}, tickets, agentOrderMeta, canCheckIn, canEditEvent, canViewSalesData, canViewTicketRows, canRecordTransaction, onTicketsChanged, onSaleRecorded, loading, onBack, onEdit, navigate }: Props) {
   const [checkInOpen, setCheckInOpen] = useState(false)
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerStatus, setCustomerStatus] = useState('all')
@@ -167,13 +171,17 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
 
   const exportCustomers = () => {
     const csvRows = [
-      [i18n.t('Customer'), i18n.t('Email'), i18n.t('Phone'), i18n.t('Tickets'), i18n.t('Amount'), i18n.t('Status'), i18n.t('Purchased')],
-      ...filteredCustomers.map(customer => [customer.name, customer.email, customer.phone, customer.ticketCount, customer.amount, customer.status, new Date(customer.createdAt).toLocaleString()]),
+      ...(FEATURES.mvpLaunch
+        ? [['Attendee', i18n.t('Email'), i18n.t('Phone'), i18n.t('Tickets'), i18n.t('Status'), i18n.t('Reserved')]]
+        : [[i18n.t('Customer'), i18n.t('Email'), i18n.t('Phone'), i18n.t('Tickets'), i18n.t('Amount'), i18n.t('Status'), i18n.t('Purchased')]]),
+      ...filteredCustomers.map(customer => FEATURES.mvpLaunch
+        ? [customer.name, customer.email, customer.phone, customer.ticketCount, customer.status, new Date(customer.createdAt).toLocaleString()]
+        : [customer.name, customer.email, customer.phone, customer.ticketCount, customer.amount, customer.status, new Date(customer.createdAt).toLocaleString()]),
     ]
     const csv = csvRows.map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n')
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
-    link.download = `${event.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-customers.csv`
+    link.download = `${event.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${FEATURES.mvpLaunch ? 'attendees' : 'customers'}.csv`
     link.click()
     URL.revokeObjectURL(link.href)
   }
@@ -218,7 +226,7 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
       <button type="button" onClick={onBack} aria-label={i18n.t('Back to all events')} title={i18n.t('Back to all events')} className="organizer-event-view-icon-button organizer-event-view-action-button" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}><ArrowLeftIcon size={18} /></button>
       <div className="organizer-event-view-actions">
         {canCheckIn && event.status === 'published' && <button type="button" onClick={() => setCheckInOpen(true)} aria-label={i18n.t('Check in guests')} title={i18n.t('Check in guests')} className="organizer-event-view-icon-button organizer-event-view-action-button" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,.04)', color: 'var(--foreground)' }}><QrCodeIcon size={17} /></button>}
-        <button type="button" onClick={() => onEdit(event)} aria-label={i18n.t('Edit event and ticket tiers')} title={i18n.t('Edit event and ticket tiers')} className="organizer-event-view-icon-button organizer-event-view-action-button is-primary" style={{ background: 'var(--primary)', color: '#111' }}><EditIcon size={17} /></button>
+        {canEditEvent && <button type="button" onClick={() => onEdit(event)} aria-label={i18n.t('Edit event and ticket tiers')} title={i18n.t('Edit event and ticket tiers')} className="organizer-event-view-icon-button organizer-event-view-action-button is-primary" style={{ background: 'var(--primary)', color: '#111' }}><EditIcon size={17} /></button>}
       </div>
     </div>
     <section className="organizer-event-view-hero relative min-h-[260px] overflow-hidden rounded-3xl border" style={{ borderColor: 'var(--border)', background: event.cover_image ? `linear-gradient(90deg, rgba(7,8,8,.94) 0%, rgba(7,8,8,.72) 54%, rgba(7,8,8,.2) 100%), url(${event.cover_image}) center/cover` : 'linear-gradient(130deg, #262018, #121414 70%)' }}>
@@ -232,7 +240,7 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
       </div>
     </section>
 
-    <section className="organizer-event-view-stats grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    {!FEATURES.mvpLaunch && canViewSalesData && <section className="organizer-event-view-stats grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {[
         { label: i18n.t('Net In-App Sales'), value: formatPrice(netInAppSales), note: i18n.t('After fees, agent commissions, and processed refunds'), Icon: DollarSignIcon, color: 'var(--primary)' },
         { label: i18n.t('Net Cash Sales'), value: formatPrice(cashSales), note: i18n.t('After fees, agent commissions, and processed refunds'), Icon: DollarSignIcon, color: '#86efac' },
@@ -242,45 +250,45 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
         <span className="organizer-overview-stat-icon"><Icon size={17} /></span>
         <small>{label}</small><strong>{value}</strong><span>{note}</span>
       </article>)}
-    </section>
+    </section>}
 
     <div className="grid gap-5 lg:grid-cols-2">
-    <section className="organizer-event-view-panel rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
-      <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Traffic')}</p><h2 className="mt-1 text-lg font-bold">{i18n.t('Ticket activity')}</h2></div><span className="rounded-lg px-2.5 py-1 text-[10px] font-bold" style={{ background: 'rgba(249,112,21,.1)', color: 'var(--primary)' }}>{i18n.t('Last 7 days')}</span></div>
+    {canViewSalesData && <section className="organizer-event-view-panel rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+      <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{FEATURES.mvpLaunch ? 'Reservations' : i18n.t('Traffic')}</p><h2 className="mt-1 text-lg font-bold">{FEATURES.mvpLaunch ? 'Reservation activity' : i18n.t('Ticket activity')}</h2></div><span className="rounded-lg px-2.5 py-1 text-[10px] font-bold" style={{ background: 'rgba(249,112,21,.1)', color: 'var(--primary)' }}>{i18n.t('Last 7 days')}</span></div>
       <TrafficChart orders={trafficOrders} />
-      <p className="mt-3 text-[10px]" style={{ color: 'var(--muted-foreground)' }}>{i18n.t('Orders per day. Public page visit tracking is not currently collected.')}</p>
-    </section>
+      <p className="mt-3 text-[10px]" style={{ color: 'var(--muted-foreground)' }}>{FEATURES.mvpLaunch ? 'Free reservations per day.' : i18n.t('Orders per day. Public page visit tracking is not currently collected.')}</p>
+    </section>}
 
-    <section className="organizer-event-view-panel rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+    {canViewTicketRows && <section className="organizer-event-view-panel rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Attendance and inventory')}</p><h2 className="mt-1 text-lg font-bold">{i18n.t('Tickets summary')}</h2></div>
+        <div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Attendance and inventory')}</p><h2 className="mt-1 text-lg font-bold">{FEATURES.mvpLaunch ? 'Free reservations and check-in' : i18n.t('Tickets summary')}</h2></div>
       </div>
       <div className="mt-4"><TicketCircle capacity={maxTickets} reserved={ticketsReserved} scanned={checkedIn} /></div>
       <div className="mt-5 flex items-center justify-between border-t pt-4 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}><span>{i18n.t('Max tickets')}</span><b style={{ color: 'var(--foreground)' }}>{maxTickets.toLocaleString()}</b></div>
       <p className="mt-4 border-t pt-4 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}>{eventTickets.length.toLocaleString()} {i18n.t('issued tickets')} · {remaining.toLocaleString()} {i18n.t('remaining')} · {checkedIn.toLocaleString()} {i18n.t('scanned')}</p>
-    </section>
+    </section>}
     </div>
 
-    <section className="organizer-event-view-panel organizer-event-view-customers overflow-hidden rounded-2xl border" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+    {canViewSalesData && <section className="organizer-event-view-panel organizer-event-view-customers overflow-hidden rounded-2xl border" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
       <div className="flex flex-col gap-4 border-b p-5 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: 'var(--border)' }}>
-        <div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Audience')}</p><h2 className="mt-1 text-lg font-bold">{i18n.t('Event customers')} <span className="text-sm font-medium" style={{ color: 'var(--muted-foreground)' }}>({filteredCustomers.length})</span></h2></div>
+        <div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Audience')}</p><h2 className="mt-1 text-lg font-bold">{FEATURES.mvpLaunch ? 'Attendees' : i18n.t('Event customers')} <span className="text-sm font-medium" style={{ color: 'var(--muted-foreground)' }}>({filteredCustomers.length})</span></h2></div>
         <button type="button" onClick={exportCustomers} disabled={!filteredCustomers.length} className="organizer-orders-export inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"><DownloadIcon size={14} /> {i18n.t('Export CSV')}</button>
       </div>
       <div className="flex flex-col gap-3 p-4 sm:flex-row">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border px-3" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,.025)' }}><SearchIcon size={15} /><input value={customerSearch} onChange={input => setCustomerSearch(input.target.value)} placeholder={i18n.t('Search name, email, or phone')} className="min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none" /></label>
-        <select value={customerStatus} onChange={input => setCustomerStatus(input.target.value)} aria-label={i18n.t('Filter customers by ticket status')} className="rounded-xl border px-3 py-2.5 text-xs" style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}><option value="all">{i18n.t('All ticket status')}</option><option value="valid">{i18n.t('Valid')}</option><option value="scanned">{i18n.t('Scanned')}</option><option value="cancelled">{i18n.t('Cancelled')}</option></select>
+        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border px-3" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,.025)' }}><SearchIcon size={15} /><input value={customerSearch} onChange={input => setCustomerSearch(input.target.value)} placeholder={FEATURES.mvpLaunch ? 'Search attendee name, email, or phone' : i18n.t('Search name, email, or phone')} className="min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none" /></label>
+        <select value={customerStatus} onChange={input => setCustomerStatus(input.target.value)} aria-label={FEATURES.mvpLaunch ? 'Filter attendees by ticket status' : i18n.t('Filter customers by ticket status')} className="rounded-xl border px-3 py-2.5 text-xs" style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}><option value="all">{i18n.t('All ticket status')}</option><option value="valid">{i18n.t('Valid')}</option><option value="scanned">{i18n.t('Scanned')}</option><option value="cancelled">{i18n.t('Cancelled')}</option></select>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-xs">
-          <thead><tr>{[i18n.t('Customer'), i18n.t('Email'), i18n.t('Phone'), i18n.t('Tickets'), i18n.t('Amount'), i18n.t('Status'), i18n.t('Purchased')].map(label => <th key={label} className="px-4 py-3 font-semibold">{label}</th>)}</tr></thead>
-          <tbody>{filteredCustomers.map(customer => <tr key={customer.key} className="border-t" style={{ borderColor: 'var(--border)' }}><td className="px-4 py-3 font-semibold">{customer.name}</td><td className="px-4 py-3" style={{ color: 'var(--muted-foreground)' }}>{customer.email || '—'}</td><td className="px-4 py-3" style={{ color: 'var(--muted-foreground)' }}>{customer.phone || '—'}</td><td className="px-4 py-3">{customer.ticketCount}</td><td className="px-4 py-3 font-bold" style={{ color: 'var(--primary)' }}>{formatPrice(customer.amount)}</td><td className="px-4 py-3 capitalize">{customer.status}</td><td className="px-4 py-3" style={{ color: 'var(--muted-foreground)' }}>{new Date(customer.createdAt).toLocaleDateString()}</td></tr>)}
-            {filteredCustomers.length === 0 && <tr><td colSpan={7} className="px-4 py-12 text-center" style={{ color: 'var(--muted-foreground)' }}>{customers.length ? i18n.t('No customers match these filters.') : i18n.t('No ticket holders for this event yet.')}</td></tr>}
+          <thead><tr>{(FEATURES.mvpLaunch ? ['Attendee', i18n.t('Email'), i18n.t('Phone'), i18n.t('Tickets'), i18n.t('Status'), i18n.t('Reserved')] : [i18n.t('Customer'), i18n.t('Email'), i18n.t('Phone'), i18n.t('Tickets'), i18n.t('Amount'), i18n.t('Status'), i18n.t('Purchased')]).map(label => <th key={label} className="px-4 py-3 font-semibold">{label}</th>)}</tr></thead>
+          <tbody>{filteredCustomers.map(customer => <tr key={customer.key} className="border-t" style={{ borderColor: 'var(--border)' }}><td className="px-4 py-3 font-semibold">{customer.name}</td><td className="px-4 py-3" style={{ color: 'var(--muted-foreground)' }}>{customer.email || '—'}</td><td className="px-4 py-3" style={{ color: 'var(--muted-foreground)' }}>{customer.phone || '—'}</td><td className="px-4 py-3">{customer.ticketCount}</td>{!FEATURES.mvpLaunch && <td className="px-4 py-3 font-bold" style={{ color: 'var(--primary)' }}>{formatPrice(customer.amount)}</td>}<td className="px-4 py-3 capitalize">{customer.status}</td><td className="px-4 py-3" style={{ color: 'var(--muted-foreground)' }}>{new Date(customer.createdAt).toLocaleDateString()}</td></tr>)}
+            {filteredCustomers.length === 0 && <tr><td colSpan={FEATURES.mvpLaunch ? 6 : 7} className="px-4 py-12 text-center" style={{ color: 'var(--muted-foreground)' }}>{customers.length ? FEATURES.mvpLaunch ? 'No attendees match these filters.' : i18n.t('No customers match these filters.') : FEATURES.mvpLaunch ? 'No attendees have reserved tickets for this event yet.' : i18n.t('No ticket holders for this event yet.')}</td></tr>}
           </tbody>
         </table>
       </div>
-    </section>
+    </section>}
 
-    {canRecordTransaction && <section className="organizer-event-view-panel organizer-event-view-manual-sale rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+    {canRecordTransaction && !FEATURES.mvpLaunch && <section className="organizer-event-view-panel organizer-event-view-manual-sale rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
       <div className="mb-5"><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Manual sale')}</p><h2 className="mt-1 text-lg font-bold">{i18n.t('Record Transaction')}</h2><p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>{i18n.t('Record a completed payment and issue tickets to the customer.')}</p></div>
       {saleError && <p role="alert" className="mb-4 rounded-xl border px-4 py-3 text-xs" style={{ borderColor: 'rgba(239,68,68,.3)', background: 'rgba(239,68,68,.08)', color: '#fca5a5' }}>{saleError}</p>}
       {saleMessage && <p role="status" className="mb-4 rounded-xl border px-4 py-3 text-xs" style={{ borderColor: 'rgba(34,197,94,.3)', background: 'rgba(34,197,94,.08)', color: '#86efac' }}>{saleMessage}</p>}
@@ -319,19 +327,19 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
           {!!eventTags.length && <div className="mt-5 flex flex-wrap gap-2">{eventTags.map(tag => <span key={tag} className="rounded-full border px-3 py-1 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}>#{tag}</span>)}</div>}
         </section>
 
-        <section className="organizer-event-view-panel organizer-event-view-tiers rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+        {canViewTicketRows && <section className="organizer-event-view-panel organizer-event-view-tiers rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
           <div className="organizer-wallet-panel-heading organizer-event-view-section-heading mb-4"><div><p className="organizer-finance-eyebrow">{i18n.t('Inventory')}</p><h2>{i18n.t('Ticket tiers')}</h2></div><span className="organizer-event-view-section-meta">{ticketsReserved.toLocaleString()} {i18n.t('reserved')}</span></div>
           {tiers.length === 0 ? <p className="rounded-xl border p-5 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}>{i18n.t('No ticket tiers have been added.')}</p> : <div className="space-y-3">{tiers.map(tier => {
             const tierRemaining = Math.max(0, tier.quantity - tier.sold)
             const tierPercent = tier.quantity ? Math.min(100, Math.round(tier.sold / tier.quantity * 100)) : 0
             return <div key={tier.id} className="organizer-event-view-tier rounded-xl border p-4" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,.02)' }}>
-              <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-sm font-bold">{tier.name}</h3><p className="mt-1 text-lg font-black tracking-tight" style={{ color: 'var(--primary)' }}>{tier.price === 0 ? i18n.t('Free') : formatPrice(tier.price)}</p><p className="mt-0.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{tier.ticket_type === 'consumable' ? i18n.t('Consumable') : i18n.t('Non-consumable')}</p></div><div className="flex items-center gap-2"><span className="rounded-full px-3 py-1 text-[10px] font-bold" style={{ color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 12%, transparent)' }}>{tier.sold.toLocaleString()} {i18n.t('sold')}</span><button type="button" onClick={() => onEdit(event)} aria-label={i18n.t('Edit {{name}} ticket tier', { name: tier.name })} title={i18n.t('Edit {{name}} ticket tier', { name: tier.name })} className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[10px] font-bold transition hover:brightness-110" style={{ background: 'var(--card)', color: 'var(--foreground)' }}><EditIcon size={12} /> {i18n.t('Edit tier')}</button></div></div>
+              <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-sm font-bold">{tier.name}</h3><p className="mt-1 text-lg font-black tracking-tight" style={{ color: 'var(--primary)' }}>{tier.price === 0 ? 'Free reservation' : FEATURES.mvpLaunch ? 'Paid checkout unavailable' : formatPrice(tier.price)}</p><p className="mt-0.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{tier.ticket_type === 'consumable' ? i18n.t('Consumable') : i18n.t('Non-consumable')}</p></div><div className="flex items-center gap-2"><span className="rounded-full px-3 py-1 text-[10px] font-bold" style={{ color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 12%, transparent)' }}>{tier.sold.toLocaleString()} {FEATURES.mvpLaunch ? 'reserved' : i18n.t('sold')}</span>{canEditEvent && <button type="button" onClick={() => onEdit(event)} aria-label={i18n.t('Edit {{name}} ticket tier', { name: tier.name })} title={i18n.t('Edit {{name}} ticket tier', { name: tier.name })} className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[10px] font-bold transition hover:brightness-110" style={{ background: 'var(--card)', color: 'var(--foreground)' }}><EditIcon size={12} /> {i18n.t('Edit tier')}</button>}</div></div>
               {tier.description && <p className="mt-2 text-xs leading-5" style={{ color: 'var(--muted-foreground)' }}>{tier.description}</p>}
               {(tier.extra_info || (tier.group_size ?? 1) > 1 || tier.expires_at || tier.ticket_type === 'consumable') && <p className="mt-2 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{[tier.extra_info, tier.consumable_amount ? i18n.t('Includes {{count}} consumable(s)', { count: tier.consumable_amount }) : null, (tier.group_size ?? 1) > 1 ? i18n.t('{{count}} tickets per purchase', { count: tier.group_size ?? 1 }) : null, tier.expires_at ? i18n.t('Expires {{date}}', { date: formatDate(tier.expires_at) }) : null].filter(Boolean).join(' · ')}</p>}
               <div className="mt-3 flex items-center gap-3"><div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: 'rgba(255,255,255,.08)' }}><div className="h-full rounded-full" style={{ width: `${tierPercent}%`, background: 'var(--primary)' }} /></div><span className="shrink-0 text-[10px]" style={{ color: 'var(--muted-foreground)' }}>{tierRemaining.toLocaleString()} {i18n.t('left')} / {tier.quantity.toLocaleString()}</span></div>
             </div>
           })}</div>}
-        </section>
+        </section>}
       </div>
 
       <div className="space-y-5">
@@ -347,15 +355,15 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
           <div className="mt-4 space-y-3"><div className="rounded-xl p-4" style={{ background: 'rgba(255,255,255,.03)' }}><p className="text-xs font-bold">{i18n.t('Refund policy')}</p><RichTextContent value={event.refund_policy || i18n.t('Tickets are non-refundable')} className="mt-1 text-sm" /></div><div className="rounded-xl p-4" style={{ background: 'rgba(255,255,255,.03)' }}><p className="text-xs font-bold">{i18n.t('Entry policy')}</p><RichTextContent value={event.entry_policy || i18n.t('Valid ID required at entry')} className="mt-1 text-sm" /></div>{event.terms_and_conditions && <div className="rounded-xl p-4" style={{ background: 'rgba(255,255,255,.03)' }}><p className="text-xs font-bold">{i18n.t('Terms & conditions')}</p><RichTextContent value={event.terms_and_conditions} className="mt-1 text-sm" /></div>}</div>
         </section>
 
-        <section className="organizer-event-view-panel rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Sales progress')}</p><h2 className="mt-1 text-lg font-bold">{i18n.t('Capacity')}</h2></div><span className="text-sm font-black">{salesProgress}%</span></div>
+        {canViewTicketRows && <section className="organizer-event-view-panel rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{FEATURES.mvpLaunch ? 'Reservation progress' : i18n.t('Sales progress')}</p><h2 className="mt-1 text-lg font-bold">{i18n.t('Capacity')}</h2></div><span className="text-sm font-black">{salesProgress}%</span></div>
           <div className="mt-4 h-2.5 overflow-hidden rounded-full" style={{ background: 'rgba(255,255,255,.08)' }}><div className="h-full rounded-full" style={{ width: `${salesProgress}%`, background: 'linear-gradient(90deg, var(--primary), #ffc176)' }} /></div>
           <div className="mt-2 flex justify-between text-xs" style={{ color: 'var(--muted-foreground)' }}><span>{ticketsReserved.toLocaleString()} {i18n.t('reserved')}</span><span>{maxTickets.toLocaleString()} {i18n.t('total tickets')}</span></div>
           <p className="mt-4 border-t pt-4 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}>{eventOrders.length.toLocaleString()} {i18n.t('total orders')} · {checkedIn.toLocaleString()} {i18n.t('checked in')}</p>
-        </section>
+        </section>}
       </div>
     </div>
   </div>
-  {checkInOpen && <CheckInPanel eventId={event.id} eventTitle={event.title} tickets={eventTickets} onTicketsChanged={onTicketsChanged} onClose={() => setCheckInOpen(false)} />}
+  {checkInOpen && <CheckInPanel eventId={event.id} eventTitle={event.title} canViewTicketRows={canViewTicketRows} onTicketsChanged={onTicketsChanged} onClose={() => setCheckInOpen(false)} />}
   </>
 }

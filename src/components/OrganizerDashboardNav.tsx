@@ -14,7 +14,7 @@ import {
   Plus,
   Search,
   Settings,
-  ShoppingCart,
+  TicketCheck,
   UsersRound,
   X,
   type LucideIcon,
@@ -204,6 +204,7 @@ export default function OrganizerDashboardNav({
             <QPassaMark className="qpassa-workspace-mobile-brand-mark" />
             <strong>QPassa</strong>
           </span>
+          <span className="qpassa-workspace-current-page">{navItems.find(item => item.key === currentSection)?.label ?? t('Overview')}</span>
         </div>
         <div className="qpassa-workspace-header-actions">
           <label className="qpassa-workspace-search">
@@ -235,8 +236,8 @@ export default function OrganizerDashboardNav({
         {[
           { key: 'overview', label: 'Home', Icon: navIcons.overview },
           { key: 'events', label: 'Events', Icon: navIcons.events },
-          { key: 'orders', label: 'Orders', Icon: ShoppingCart },
-          { key: 'customers', label: 'Customers', Icon: UsersRound },
+          { key: 'orders', label: 'Reservations', Icon: TicketCheck },
+          { key: 'customers', label: 'Attendees', Icon: UsersRound },
           { key: 'settings', label: 'Settings', Icon: Settings },
         ].flatMap(item => {
           const dashboardSection = item.key

@@ -133,12 +133,41 @@ async function pdfAttachment(ticket: {
   return pdf.output('arraybuffer');
 }
 
-async function sendConfirmationEmail(to: string, title: string, ticketPdf: ArrayBuffer): Promise<{ sent: boolean; reason?: string }> {
+async function sendConfirmationEmail(to: string, title: string, ticketPdf: ArrayBuffer, ticketDetails: {
+  event: { date?: string | null; time?: string | null; venue?: string | null; cover_image?: string | null };
+  order: { holder_name?: string | null; holder_email?: string | null };
+  ticket: { id?: string | null; qr_code: string; status?: string | null; holder_name?: string | null; holder_email?: string | null };
+  tier: { name?: string | null };
+}): Promise<{ sent: boolean; reason?: string }> {
   if (!to || !to.includes('@')) return { sent: false, reason: 'Ticket holder has no valid email address' };
   const apiKey = Deno.env.get('RESEND_API_KEY');
   const from = Deno.env.get('EMAIL_FROM') || 'QPassa <onboarding@resend.dev>';
   if (!apiKey) return { sent: false, reason: 'Email delivery is not configured: RESEND_API_KEY is missing' };
   const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
+  const safe = (value?: string | null) => escapeHtml(value?.trim() || '—');
+  const { event, order, ticket, tier } = ticketDetails;
+  const parsedEventDate = event.date ? new Date(`${event.date}T12:00:00`) : null;
+  const eventDate = parsedEventDate && !Number.isNaN(parsedEventDate.getTime())
+    ? new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(parsedEventDate)
+    : event.date || 'Date to be announced';
+  const eventTime = event.time?.slice(0, 5) || 'Time to be announced';
+  const ticketStatus = ticket.status?.toUpperCase() || 'VALID';
+  const ticketReference = ticket.id || '';
+  const shortReference = ticketReference.slice(0, 12).toUpperCase() || '—';
+  const ticketHolder = ticket.holder_name || order.holder_name || 'Attendee';
+  const qrImage = `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(ticket.qr_code)}&size=240x240&format=png`;
+  const coverBackground = event.cover_image
+    ? `background="${escapeHtml(event.cover_image)}" style="height:290px;background-color:#292929;background-image:linear-gradient(#0009,#0001 35%,#000e),url('${escapeHtml(event.cover_image)}');background-position:center;background-size:cover;color:#fff"`
+    : 'style="height:290px;background-color:#292929;color:#fff"';
+  const emailHtml = `<div style="margin:0;padding:32px 12px;background:#101010;color:#191919;font-family:Arial,Helvetica,sans-serif">
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;overflow:hidden;border-radius:24px;background:#f1f0eb">
+      <tr><td valign="top" height="290" ${coverBackground}><table role="presentation" cellpadding="0" cellspacing="0" width="100%" height="290" style="height:290px;color:#fff"><tr><td valign="top" style="padding:24px"><span style="font-size:15px;font-weight:800;letter-spacing:2px">QPASSA</span><span style="float:right;padding:7px 10px;border:1px solid #ffffff60;border-radius:999px;background:#111b;color:#fff;font-size:11px;font-weight:700;letter-spacing:1px">${safe(ticketStatus)}</span></td></tr><tr><td height="130" style="height:130px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td valign="bottom" style="padding:16px 24px 24px"><h1 style="margin:0;color:#fff;font-size:28px;line-height:1.12">${safe(title)}</h1><p style="margin:10px 0 0;color:#eeeeee;font-size:14px">${safe(event.venue || 'Venue to be announced')}</p></td></tr></table></td></tr>
+      <tr><td style="padding:22px 24px 12px"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="padding:0 0 18px"><span style="display:inline-block;padding:8px 12px;border:1px solid #aaa;border-radius:999px;font-size:13px">${safe(tier.name || 'Admission')}</span></td><td align="right" style="padding-bottom:18px;color:#333;font-size:11px;font-weight:700;letter-spacing:1px">${safe(ticketStatus)}</td></tr><tr><td colspan="2" style="padding:0 0 18px"><strong style="display:block;font-size:16px">${safe(eventDate)}</strong><span style="display:block;margin-top:5px;color:#555;font-size:14px">${safe(eventTime)} · Local event time</span></td></tr><tr><td colspan="2" style="padding:16px 0 0;border-top:1px solid #cfcec8"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td valign="top"><span style="color:#555;font-size:11px;font-weight:700;letter-spacing:1px">ISSUED TO</span><strong style="display:block;margin-top:7px;font-size:15px">${safe(ticketHolder)}</strong></td><td valign="top" align="right"><span style="color:#555;font-size:11px;font-weight:700;letter-spacing:1px">TICKET REFERENCE</span><strong style="display:block;margin-top:7px;font-size:14px">${safe(shortReference)}</strong></td></tr></table></td></tr></table></td></tr>
+      <tr><td style="padding:0 24px"><div style="border-top:2px dashed #aaa"></div></td></tr>
+      <tr><td align="center" style="padding:18px 24px 24px"><div style="font-size:13px;font-weight:800;letter-spacing:1px">QPASSA TICKET</div><img src="${escapeHtml(qrImage)}" width="180" height="180" alt="Ticket QR code" style="display:block;width:180px;height:180px;margin:16px auto 0;border:0" /><div style="margin-top:8px;color:#333;font-family:monospace;font-size:12px;letter-spacing:1px;overflow-wrap:anywhere">${safe(ticketReference)}</div><p style="margin:10px 0 0;color:#555;font-size:12px;line-height:1.5">Ticket status is verified by QPassa. A printable copy is attached to this email.</p></td></tr>
+    </table>
+    <p style="max-width:600px;margin:16px auto 0;color:#bdbdbd;font-size:13px;line-height:1.5">Hello ${safe(ticketHolder)}, your ticket for <strong style="color:#fff">${safe(title)}</strong> is confirmed. Present the QR code at the event entrance.</p>
+  </div>`;
   try {
     const ticketPdfBytes = new Uint8Array(ticketPdf);
     let ticketPdfBinary = '';
@@ -148,7 +177,7 @@ async function sendConfirmationEmail(to: string, title: string, ticketPdf: Array
     }
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject: `Your QPassa ticket for ${title}`, html: `<p>Hello,</p><p>Your ticket for <strong>${escapeHtml(title)}</strong> is confirmed. Your downloadable ticket PDF is attached.</p><p>Please present the QR code on the ticket at the event entrance.</p>`, attachments: [{ filename: 'qpassa-ticket.pdf', content: btoa(ticketPdfBinary) }] }),
+      body: JSON.stringify({ from, to: [to], subject: `Your QPassa ticket for ${title}`, html: emailHtml, attachments: [{ filename: 'qpassa-ticket.pdf', content: btoa(ticketPdfBinary) }] }),
     });
     if (!response.ok) {
       const providerError = await response.json().catch(() => null) as { message?: string; error?: string } | null;
@@ -163,7 +192,7 @@ async function sendConfirmationEmail(to: string, title: string, ticketPdf: Array
 async function sendIssuedOrderEmails(db: ReturnType<typeof admin>, orderId: string) {
   const [{ data: order, error: orderError }, { data: tickets, error: ticketsError }] = await Promise.all([
     db.from('orders').select('id, status, holder_name, holder_email, event_id').eq('id', orderId).maybeSingle(),
-    db.from('tickets').select('qr_code, holder_email, holder_name, holder_phone, created_at, ticket_tiers(name, price, group_size, expires_at, extra_info)').eq('order_id', orderId),
+    db.from('tickets').select('id, qr_code, status, holder_email, holder_name, holder_phone, created_at, ticket_tiers(name, price, group_size, expires_at, extra_info)').eq('order_id', orderId),
   ]);
   if (orderError || !order || order.status !== 'confirmed') return { sentCount: 0, total: 0, failedCount: 1, reason: 'Confirmed ticket order not found' };
   if (ticketsError || !tickets?.length) return { sentCount: 0, total: 0, failedCount: 1, reason: 'No issued tickets were found' };
@@ -175,7 +204,12 @@ async function sendIssuedOrderEmails(db: ReturnType<typeof admin>, orderId: stri
     const batchResults = await Promise.all(batch.map(async ticket => {
       const ticketTitle = event?.title ?? 'your event';
       const ticketPdf = await pdfAttachment(ticket, order, event ?? {}, ticket.ticket_tiers ?? {});
-      return sendConfirmationEmail(ticket.holder_email || order.holder_email, ticketTitle, ticketPdf);
+      return sendConfirmationEmail(ticket.holder_email || order.holder_email, ticketTitle, ticketPdf, {
+        event: event ?? {},
+        order,
+        ticket,
+        tier: ticket.ticket_tiers ?? {},
+      });
     }));
     results.push(...batchResults);
   }

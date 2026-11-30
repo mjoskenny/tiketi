@@ -90,7 +90,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .eq('user_id', verified.id)
         .order('created_at', { ascending: true })
       const approvedOrganizers = (ownedOrganizers ?? []).filter(item => item.account_status === 'approved')
-      if (!admin && approvedOrganizers.length > 0) role = 'organizer'
+
+      // Migration 105 exposes only a check-in member's own active membership,
+      // assigned role through RLS. Migration 106 supplies only the safe
+      // organization identity fields through organizer_checkin_context.
+      const { data: memberRows } = await supabase.from('organizer_members')
+        .select('id, organizer_id, user_id, role_id, status, created_at, organizer_roles(id, organizer_id, name, permissions, created_at)')
+        .eq('user_id', verified.id)
+        .eq('status', 'active')
+
+      const checkinCandidates = (memberRows ?? []).flatMap(value => {
+        const row = value as unknown as Record<string, any>
+        const memberRole = row.organizer_roles as TeamMembership['organizer_roles'] | null
+        const permissions = memberRole?.permissions ?? {}
+        if (
+          row.status !== 'active' ||
+          !(permissions.checkin === true || permissions.all === true)
+        ) return []
+        return [{ row, memberRole }]
+      })
+      const checkinOrganizerIds = [...new Set(checkinCandidates.map(({ row }) => String(row.organizer_id)))]
+      const { data: checkinOrganizerRows } = checkinOrganizerIds.length
+        ? await (supabase as any).from('organizer_checkin_context')
+          .select('id, name, logo_url')
+          .in('id', checkinOrganizerIds)
+        : { data: [] }
+      const checkinOrganizers = new Map<string, Organizer>(
+        ((checkinOrganizerRows ?? []) as Array<Pick<Organizer, 'id' | 'name' | 'logo_url'>>)
+          .map(row => [row.id, row as unknown as Organizer]),
+      )
+
+      const checkinMemberships = checkinCandidates.flatMap(({ row, memberRole }) => {
+        const memberOrganizer = checkinOrganizers.get(row.organizer_id) ?? null
+        if (!memberOrganizer) return []
+        const scannerRole = memberRole
+          ? { ...memberRole, permissions: { checkin: true } }
+          : null
+        return [{ ...row, organizer: memberOrganizer, organizer_roles: scannerRole } as unknown as TeamMembership]
+      })
+
+      if (!admin && (approvedOrganizers.length > 0 || checkinMemberships.length > 0)) role = 'organizer'
 
       // The MVP has no organizer team or agent role access.
       setAgentInvitations([])
@@ -111,17 +150,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setProfile(resolvedProfile)
 
-      const availableOrganizers = approvedOrganizers.map(item => ({ organizer: item as Organizer, membership: null as TeamMembership | null }))
+      const organizerChoices: Array<{ organizer: Organizer; membership: TeamMembership | null }> = approvedOrganizers
+        .map(item => ({ organizer: item as Organizer, membership: null }))
+      checkinMemberships.forEach(membership => {
+        const memberOrganizer = membership.organizer
+        if (memberOrganizer && !organizerChoices.some(choice => choice.organizer.id === memberOrganizer.id)) {
+          organizerChoices.push({ organizer: memberOrganizer, membership })
+        }
+      })
 
-      let defaultOrganizer = availableOrganizers[0]?.organizer ?? null
+      const defaultOrganizer = organizerChoices[0]?.organizer ?? null
       const savedOrganizerId = window.localStorage.getItem('qpassa-active-organizer')
-      const selectedChoice = availableOrganizers.find(item => item.organizer.id === savedOrganizerId)
-        ?? availableOrganizers.find(item => item.organizer.id === defaultOrganizer?.id)
-        ?? availableOrganizers[0]
+      const selectedChoice = organizerChoices.find(item => item.organizer.id === savedOrganizerId)
+        ?? organizerChoices.find(item => item.organizer.id === defaultOrganizer?.id)
+        ?? organizerChoices[0]
         ?? null
-      setOrganizerOptions(availableOrganizers)
+      setOrganizerOptions(organizerChoices)
       setOrganizer(selectedChoice?.organizer ?? null)
-      setTeamMembership(null)
+      setTeamMembership(selectedChoice?.membership ?? null)
     } catch {
       // Network or DB failure — still show user as logged in using cached user metadata
       setIsPlatformAdmin(false)

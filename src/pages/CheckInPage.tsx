@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftIcon, CheckIcon, CameraIcon, XIcon } from '../components/Icon'
 import { supabase } from '../lib/supabase'
 import { BrowserQRCodeReader, type IScannerControls } from '@zxing/browser'
-import type { Ticket } from '../lib/types'
 import { formatLocaleDateTime } from '../lib/locale'
 
-type Props = { eventId: string; eventTitle: string; tickets: Ticket[]; onTicketsChanged: () => void; onClose: () => void }
+type Props = { eventId: string; eventTitle: string; canViewTicketRows: boolean; onTicketsChanged: () => void; onClose: () => void }
 type ScanResult = 'valid' | 'used' | 'invalid' | 'declined' | 'error' | null
 type ScanData = { event_title: string | null; holder_name: string | null; ticket_name: string | null; checked_in_at: string | null }
 
@@ -16,7 +15,7 @@ const AlertIcon = ({ size = 24 }: { size?: number }) => (
   </svg>
 )
 
-export default function CheckInPanel({ eventId, eventTitle, tickets, onTicketsChanged, onClose }: Props) {
+export default function CheckInPanel({ eventId, eventTitle, canViewTicketRows, onTicketsChanged, onClose }: Props) {
   const [inputCode, setInputCode] = useState('')
   const [result, setResult] = useState<ScanResult>(null)
   const [resultData, setResultData] = useState<ScanData | null>(null)
@@ -31,7 +30,7 @@ export default function CheckInPanel({ eventId, eventTitle, tickets, onTicketsCh
   const decodedRef = useRef(false)
 
   const loadScanCount = async () => {
-    if (!eventId) return
+    if (!eventId || !canViewTicketRows) return
     const { count } = await supabase
       .from('tickets')
       .select('id', { count: 'exact', head: true })
@@ -42,12 +41,12 @@ export default function CheckInPanel({ eventId, eventTitle, tickets, onTicketsCh
 
   useEffect(() => {
     void loadScanCount()
-    if (!eventId) return
+    if (!eventId || !canViewTicketRows) return
     const channel = supabase.channel(`check-in-tickets:${eventId}`)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tickets', filter: `event_id=eq.${eventId}` }, () => { void loadScanCount() })
       .subscribe()
     return () => { void supabase.removeChannel(channel) }
-  }, [eventId])
+  }, [eventId, canViewTicketRows])
 
   useEffect(() => {
     if (!cameraOpen) return
@@ -81,12 +80,6 @@ export default function CheckInPanel({ eventId, eventTitle, tickets, onTicketsCh
   const handleScan = async (code: string) => {
     const normalizedCode = code.trim()
     if (!normalizedCode) return
-    const eventTicket = tickets.find(ticket => ticket.event_id === eventId && ticket.qr_code === normalizedCode)
-    if (!eventTicket) {
-      setResult('invalid')
-      setResultData(null)
-      return
-    }
     setScanning(true)
     setResult(null)
     setResultData(null)
@@ -103,8 +96,13 @@ export default function CheckInPanel({ eventId, eventTitle, tickets, onTicketsCh
     const nextData: ScanData = ticket
     setResultData(nextData)
     setResult(ticket.ticket_status === 'used' ? 'used' : ticket.ticket_status === 'valid' ? 'valid' : ticket.ticket_status === 'cancelled' ? 'declined' : 'invalid')
-    if (ticket.ticket_status === 'valid') onTicketsChanged()
-    if (ticket.ticket_status !== 'used') await loadScanCount()
+    if (ticket.ticket_status === 'valid') {
+      onTicketsChanged()
+      if (canViewTicketRows) await loadScanCount()
+      else setScanCount(count => count + 1)
+    } else if (ticket.ticket_status !== 'used' && canViewTicketRows) {
+      await loadScanCount()
+    }
   }
 
   scanRef.current = (code: string) => { void handleScan(code) }
@@ -122,7 +120,7 @@ export default function CheckInPanel({ eventId, eventTitle, tickets, onTicketsCh
         <p className="font-black text-lg" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--primary)' }}>Event check-in</p>
         <div className="text-right">
           <p className="font-bold text-lg" style={{ fontFamily: 'Outfit, sans-serif' }}>{scanCount}</p>
-          <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>checked in</p>
+          <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{canViewTicketRows ? 'checked in' : 'this session'}</p>
         </div>
       </div>
 
