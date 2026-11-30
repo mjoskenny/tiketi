@@ -12,7 +12,9 @@ import { requestSignIn } from './auth-request';
 import { TicketQr } from './ticket-code';
 import { supabase } from '../../../src/lib/supabase';
 import { sendOrderTicketEmails } from '../../../src/lib/ticketEmail';
+import ShareDialog from '../../../src/components/ShareDialog';
 import { EVENT_CATEGORIES } from '../../../src/lib/eventCategories';
+import { Share2 } from 'lucide-react';
 
 type IconName =
   | 'arrow'
@@ -293,6 +295,7 @@ function NearbySlides({ items, favorites, onFavorite, onOpen }: {
   const [hovered, setHovered] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const multiple = items.length > 1;
+  const slideCount = Math.max(items.length, 1);
   const move = (direction: number) => {
     setPlaying(false);
     setActive(index => (index + direction + items.length) % items.length);
@@ -323,23 +326,23 @@ function NearbySlides({ items, favorites, onFavorite, onOpen }: {
         if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 1 : -1);
         touch.current = null;
       }} onTouchCancel={() => { touch.current = null; }}>
-      <div className="nearby-track" style={{ transform: `translateX(-${active * 100}%)` }}>
-        {items.map((event, index) => <div className="nearby-slide" key={event.id} role="group" aria-roledescription="slide" aria-label={`${index + 1} of ${items.length}: ${event.title}`} inert={active !== index}>
+      <div className="nearby-track" style={{ width: `${slideCount * 100}%`, transform: `translate3d(-${active * 100 / slideCount}%, 0, 0)` }}>
+        {items.map((event, index) => <div className="nearby-slide" key={event.id} style={{ flex: `0 0 ${100 / slideCount}%` }} role="group" aria-roledescription="slide" aria-label={`${index + 1} of ${items.length}: ${event.title}`} inert={active !== index}>
           <EventCard event={event} favorite={favorites.includes(event.id)} onFavorite={() => onFavorite(event.id)} onOpen={() => onOpen(event.id)} />
         </div>)}
       </div>
     </div>
     {multiple && <div className="nearby-controls">
       <span className="nearby-count" aria-live={playing ? 'off' : 'polite'}><strong>{String(active + 1).padStart(2, '0')}</strong> / {String(items.length).padStart(2, '0')}</span>
-      <div className="nearby-dots" aria-label="Choose event">{items.map((event, index) => <button key={event.id} aria-label={`Show ${event.title}`} aria-current={active === index ? 'true' : undefined} onClick={() => { setPlaying(false); setActive(index); }}><span /></button>)}</div>
-      <div className="nearby-arrows"><button className="icon-button" data-playback aria-label={playing ? 'Pause slideshow' : 'Play slideshow'} onClick={() => setPlaying(current => !current)}><Icon name={playing ? 'pause' : 'play'} size={16} /></button><button className="icon-button" aria-label="Previous event" onClick={() => move(-1)}><Icon name="arrow" /></button><button className="icon-button" aria-label="Next event" onClick={() => move(1)}><Icon name="chevron" /></button></div>
+      <div className="nearby-dots" aria-label="Choose event">{items.map((event, index) => <button type="button" key={event.id} aria-label={`Show ${event.title}`} aria-current={active === index ? 'true' : undefined} onClick={() => { setPlaying(false); setActive(index); }}><span /></button>)}</div>
+      <div className="nearby-arrows"><button type="button" className="icon-button" data-playback aria-label={playing ? 'Pause slideshow' : 'Play slideshow'} onClick={() => setPlaying(current => !current)}><Icon name={playing ? 'pause' : 'play'} size={16} /></button><button type="button" className="icon-button" aria-label="Previous event" onClick={() => move(-1)}><Icon name="arrow" /></button><button type="button" className="icon-button" aria-label="Next event" onClick={() => move(1)}><Icon name="chevron" /></button></div>
     </div>}
   </div>;
 }
 
 function DiscoverScreen({
   nearbyEvents,
-  topOrganizer,
+  topOrganizers,
   eventCount,
   userName,
   loading,
@@ -353,12 +356,12 @@ function DiscoverScreen({
   toggleFavorite,
   openDetail,
   openOrganizers,
-  following,
+  followedOrganizerIds,
   toggleFollow,
   resultCount,
 }: {
   nearbyEvents: EventItem[];
-  topOrganizer?: AttendeeOrganizer;
+  topOrganizers: AttendeeOrganizer[];
   eventCount: number;
   userName: string;
   loading: boolean;
@@ -372,8 +375,8 @@ function DiscoverScreen({
   toggleFavorite: (id: string) => void;
   openDetail: (id: string) => void;
   openOrganizers: () => void;
-  following: boolean;
-  toggleFollow: () => void;
+  followedOrganizerIds: string[];
+  toggleFollow: (organizerId: string) => void;
   resultCount: number;
 }) {
   return (
@@ -416,9 +419,16 @@ function DiscoverScreen({
         <h2>Top organizers</h2>
         <button onClick={openOrganizers}>See all</button>
       </div>
-      {topOrganizer
-        ? <OrganizerCard organizer={topOrganizer} following={following} onToggle={toggleFollow} />
-        : <div className="organizer-mini"><p className="text-sm text-[#bdbdbd]">No published organizers yet.</p></div>}
+      <div className="discover-organizer-list">
+        {topOrganizers.length
+          ? topOrganizers.map(organizer => <OrganizerCard
+            key={organizer.id}
+            organizer={organizer}
+            following={followedOrganizerIds.includes(organizer.id)}
+            onToggle={() => toggleFollow(organizer.id)}
+          />)
+          : <div className="organizer-mini"><p className="text-sm text-[#bdbdbd]">No published organizers yet.</p></div>}
+      </div>
     </section>
   );
 }
@@ -439,6 +449,7 @@ function DetailScreen({
   onCheckout: (ticketTierId?: string) => void;
 }) {
   const [tab, setTab] = useState('Details');
+  const [shareOpen, setShareOpen] = useState(false);
 
   const liveTabCopy: Record<string, string> = {
     Details: event.description || 'The organiser has not added an event description yet.',
@@ -449,14 +460,16 @@ function DetailScreen({
     : event.location;
   const mapUrl = `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&output=embed`;
   const directionsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
+  const shareUrl = new URL(`/events/${encodeURIComponent(event.id)}`, window.location.origin).toString();
 
   return (
     <section className="screen detail-screen" aria-label={`${event.title} details`}>
       <header className="detail-header">
         <button className="icon-button" aria-label="Go back" onClick={onBack}><Icon name="arrow" /></button>
         <strong>{event.title}</strong>
-        <span className="detail-category-label">{event.category}</span>
+        <button type="button" className="icon-button detail-share-button" aria-label={`Share ${event.title}`} title="Share event" onClick={() => setShareOpen(true)}><Share2 size={17} strokeWidth={1.8} /></button>
       </header>
+      <ShareDialog open={shareOpen} title={event.title} url={shareUrl} description="Share this event with friends." onClose={() => setShareOpen(false)} />
 
       <div className="detail-hero">
         <EventImage event={event} />
@@ -730,7 +743,7 @@ export function DiscoverPage() {
     <PageFrame>
       <DiscoverScreen
         nearbyEvents={upcomingEvents}
-        topOrganizer={data.organizers[0]}
+        topOrganizers={data.organizers.slice(0, 5)}
         eventCount={data.events.length}
         userName={profile?.full_name || user?.email || 'there'}
         loading={data.loading}
@@ -744,8 +757,8 @@ export function DiscoverPage() {
         toggleFavorite={id => { void data.toggleFavorite(id); }}
         openDetail={id => navigate(`/events/${id}`)}
         openOrganizers={() => navigate('/organizers')}
-        following={Boolean(data.organizers[0] && data.followedOrganizerIds.includes(data.organizers[0].id))}
-        toggleFollow={() => { if (data.organizers[0]) void data.toggleFollow(data.organizers[0].id); }}
+        followedOrganizerIds={data.followedOrganizerIds}
+        toggleFollow={id => { void data.toggleFollow(id); }}
         resultCount={upcomingEvents.length}
       />
       {(upcomingEvents.length > 1 || pastEvents.length > 0) && <section className="event-collection" aria-labelledby="more-events-title">
@@ -894,15 +907,21 @@ export function EventPage() {
         />
       </PageFrame>
       {checkoutOpen && (
-        <FreeTicketCheckout event={event} initialTierId={checkoutTierId} onClose={() => { setCheckoutOpen(false); setCheckoutTierId(undefined); void data.refresh(); }} />
+        <FreeTicketCheckout
+          event={event}
+          initialTierId={checkoutTierId}
+          onClose={() => { setCheckoutOpen(false); setCheckoutTierId(undefined); void data.refresh(); }}
+          onViewTicket={(orderId, ticketNumber) => { setCheckoutOpen(false); setCheckoutTierId(undefined); navigate(`/tickets/${orderId}/${ticketNumber}`); }}
+        />
       )}
     </>
   );
 }
 
-function FreeTicketCheckout({ event, initialTierId, onClose }: { event: EventItem; initialTierId?: string; onClose: () => void }) {
+function FreeTicketCheckout({ event, initialTierId, onClose, onViewTicket }: { event: EventItem; initialTierId?: string; onClose: () => void; onViewTicket: (orderId: string, ticketNumber: number) => void }) {
   const { user, profile } = useAuth();
   const attendeeData = useAttendeeData();
+  const [reservationKey] = useState(() => crypto.randomUUID());
   const freeTiers = event.ticketTiers.filter(tier => {
     const inventory = ticketInventory(tier);
     return Number(tier.price) === 0 && Number(tier.group_size ?? 1) === 1 && !inventory.expired && inventory.availablePackages > 0 && !isPastEvent(event);
@@ -921,6 +940,8 @@ function FreeTicketCheckout({ event, initialTierId, onClose }: { event: EventIte
   const [issuedTierName, setIssuedTierName] = useState('');
   const [issuedQuantity, setIssuedQuantity] = useState(0);
   const [emailNotice, setEmailNotice] = useState('');
+  const existingReservation = attendeeData.orders.find(order => order.event_id === event.id && order.tickets.length > 0);
+  const existingTicketNumber = existingReservation ? Math.max(1, existingReservation.tickets.findIndex(ticket => ticket.status !== 'cancelled') + 1) : 1;
   const tier = freeTiers.find(item => item.id === tierId);
   const groupSize = 1;
   const maxQuantity = tier && tier.quantity > tier.sold ? 1 : 0;
@@ -949,9 +970,19 @@ function FreeTicketCheckout({ event, initialTierId, onClose }: { event: EventIte
       p_holder_name: name.trim(),
       p_holder_email: email.trim(),
       p_holder_phone: phone.trim() || null,
+      p_reservation_key: reservationKey,
     });
     if (bookingError) {
-      setError(bookingError.message.includes('Paid tickets') ? 'Paid tickets are not available yet.' : bookingError.message);
+      if (/already reserved/i.test(bookingError.message)) {
+        await attendeeData.refreshOrders();
+        setError('');
+        setStep(0);
+        setLoading(false);
+        return;
+      }
+      setError(bookingError.message.includes('Paid tickets')
+          ? 'Paid tickets are not available yet.'
+          : bookingError.message);
       setLoading(false);
       return;
     }
@@ -1026,10 +1057,12 @@ function FreeTicketCheckout({ event, initialTierId, onClose }: { event: EventIte
           </div>;
         })}</div></fieldset> : <p className="checkout-notice"><strong>Tickets are not available yet.</strong><span className="mt-2 block">This event has no in-stock ticket types.</span></p>}
         {event.ticketTiers.some(option => Number(option.price) > 0) && <p role="status" className="checkout-notice mt-4"><strong>Paid tickets are not available yet.</strong><span className="mt-2 block">Checkout is currently available for free tickets only.</span></p>}
-        {tier && <div className="mt-6 flex items-center justify-between gap-3"><span className="text-sm">Reservation limit</span><span className="text-sm font-semibold">1 ticket per attendee</span></div>}
+        {tier && <div className="mt-6 flex items-center justify-between gap-3"><span className="text-sm">Reservation limit</span><span className="text-sm font-semibold">1 ticket per attendee per event</span></div>}
         <dl className="my-6 space-y-3 border-y border-[#ffffff24] py-5 text-sm"><div className="flex justify-between"><dt>{quantity * groupSize} free tickets</dt><dd>{formatPrice(0)}</dd></div><div className="flex justify-between pt-2 text-lg font-bold"><dt>Total</dt><dd>{formatPrice(0)}</dd></div></dl>
         {error && <p role="alert" className="mb-4 text-sm text-[#ffc8c8]">{error}</p>}
-        <button className="white-action w-full" disabled={!tier || maxQuantity < 1} onClick={() => { setError(''); setStep(1); }}>Continue to details →</button>
+        {existingReservation
+          ? <button className="white-action w-full" onClick={() => onViewTicket(existingReservation.id, existingTicketNumber)}>View ticket →</button>
+          : <button className="white-action w-full" disabled={!tier || maxQuantity < 1} onClick={() => { setError(''); setStep(1); }}>Continue to details →</button>}
       </div>}
 
       {step === 1 && <form className="mt-6" onSubmit={event => { event.preventDefault(); if (name.trim().length < 2) { setError('Please enter your full name.'); return; } setError(''); setStep(2); }}>

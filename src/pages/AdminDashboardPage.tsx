@@ -2224,7 +2224,7 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
                   <h3 className="mt-1 text-lg font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>Sales and payment rules</h3>
                   <div className="mt-5 space-y-3">
                     <p className="rounded-xl border p-4 text-xs leading-5" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,0.025)', color: 'var(--muted-foreground)' }}>The MVP only issues eligible free tickets. Paid checkout, payment providers, organizer fees, commissions, refunds, and multi-ticket orders are disabled.</p>
-                    <ToggleSetting label="Free ticket reservations" description="Allow eligible free reservations. Each attendee may reserve one ticket per event." checked={platformSettings.ticket_sales_enabled} onChange={value => updatePlatformSetting('ticket_sales_enabled', value)} />
+                    <ToggleSetting label="Free ticket reservations" description="Allow eligible free reservations. Each attendee may reserve one free ticket per event." checked={platformSettings.ticket_sales_enabled} onChange={value => updatePlatformSetting('ticket_sales_enabled', value)} />
                     <ToggleSetting label="Mobile Money" description="Payment processing is disabled for this MVP." checked={false} onChange={() => undefined} disabled />
                     <ToggleSetting label="Card payments" description="Payment processing is disabled for this MVP." checked={false} onChange={() => undefined} disabled />
                   </div>
