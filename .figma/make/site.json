@@ -3,7 +3,7 @@
   "description": "Discover, book, and experience events in Burundi with QPassa.",
   "language": "en",
   "icons": {
-    "icon": "/assets/qpassa-mark-black.png"
+    "icon": "/assets/qpassa-favicon.png?v=2"
   },
   "openGraph": {
     "image": "/og-image.svg"
