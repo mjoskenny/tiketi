@@ -120,6 +120,7 @@ export type Event = {
   city: string
   cover_image: string | null
   capacity: number
+  max_reservations_per_user?: number
   status: 'draft' | 'published' | 'cancelled' | 'completed'
   is_featured: boolean
   tags: string[] | null

@@ -2381,7 +2381,8 @@ type EventTierForm = { id?: string; name: string; price: string; quantity: strin
 
 function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; event?: Event | null; onClose: () => void; onCreated: () => void }) {
   const [step, setStep] = useState(1)
-  const [form, setForm] = useState(() => ({ title: event?.title ?? '', category: event?.category ?? 'Music', date: event?.date ?? '', end_date: event?.end_date ?? '', time: event?.time ?? '18:00', end_time: event?.end_time ?? '', venue: event?.venue ?? '', venue_latitude: event?.venue_latitude ?? null as number | null, venue_longitude: event?.venue_longitude ?? null as number | null, city: event?.city ?? 'Bujumbura', description: event?.description ?? '', capacity: String(event?.capacity ?? 500), cover_image: event?.cover_image ?? '', tags: event?.tags?.join(', ') ?? '', status: event?.status ?? 'draft', refund_policy: event?.refund_policy ?? 'Tickets are non-refundable', entry_policy: event?.entry_policy ?? 'Valid ID required at entry', terms_and_conditions: event?.terms_and_conditions ?? 'By purchasing a ticket, you agree to attend the event and accept the organizer’s policies.' }))
+  const [createdEventId, setCreatedEventId] = useState<string | null>(event?.id ?? null)
+  const [form, setForm] = useState(() => ({ title: event?.title ?? '', category: event?.category ?? 'Music', date: event?.date ?? '', end_date: event?.end_date ?? '', time: event?.time ?? '18:00', end_time: event?.end_time ?? '', venue: event?.venue ?? '', venue_latitude: event?.venue_latitude ?? null as number | null, venue_longitude: event?.venue_longitude ?? null as number | null, city: event?.city ?? 'Bujumbura', description: event?.description ?? '', capacity: String(event?.capacity ?? 500), max_reservations_per_user: String(event?.max_reservations_per_user ?? 1), cover_image: event?.cover_image ?? '', tags: event?.tags?.join(', ') ?? '', status: event?.status ?? 'draft', refund_policy: event?.refund_policy ?? 'Tickets are non-refundable', entry_policy: event?.entry_policy ?? 'Valid ID required at entry', terms_and_conditions: event?.terms_and_conditions ?? 'By purchasing a ticket, you agree to attend the event and accept the organizer’s policies.' }))
   const [venueSearch, setVenueSearch] = useState(event?.venue ?? '')
   const [venueResults, setVenueResults] = useState<Array<{ display_name: string; lat: string; lon: string; class?: string; type?: string; address?: { city?: string; town?: string; village?: string } }>>([])
   const [venueSearching, setVenueSearching] = useState(false)
@@ -2396,10 +2397,12 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
 
   const validateEventDetails = () => {
     const capacity = Number.parseInt(form.capacity, 10)
+    const maxReservationsPerUser = Number.parseInt(form.max_reservations_per_user, 10)
     if (!form.title.trim() || !form.date || !form.venue.trim()) { setError('Event title, date, and venue are required.'); return false }
     if (endDateIsBeforeStart) { setError('Event end date must be on or after the start date.'); return false }
     if (endTimeIsBeforeStart) { setError('When the event ends on its start date, the end time must be later than the start time.'); return false }
     if (!Number.isInteger(capacity) || capacity < 1) { setError('Event capacity must be a positive whole number.'); return false }
+    if (!Number.isInteger(maxReservationsPerUser) || maxReservationsPerUser < 1 || maxReservationsPerUser > capacity) { setError('Maximum reservations per account must be between 1 and the event capacity.'); return false }
     setError('')
     return true
   }
@@ -2461,6 +2464,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
     const title = form.title.trim()
     const venue = form.venue.trim()
     const capacity = Number.parseInt(form.capacity, 10)
+    const maxReservationsPerUser = Number.parseInt(form.max_reservations_per_user, 10)
     if (!title || !form.date || !venue) { setError('Event title, date, and venue are required.'); return }
     if (endDateIsBeforeStart) {
       setError('Event end date must be on or after the start date.')
@@ -2471,6 +2475,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
       return
     }
     if (!Number.isInteger(capacity) || capacity < 1) { setError('Event capacity must be a positive whole number.'); return }
+    if (!Number.isInteger(maxReservationsPerUser) || maxReservationsPerUser < 1 || maxReservationsPerUser > capacity) { setError('Maximum reservations per account must be between 1 and the event capacity.'); return }
     if (!tiers.length) { setError('Add at least one ticket tier.'); return }
     const normalizedTierNames = new Set<string>()
     let totalTicketCapacity = 0
@@ -2541,6 +2546,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
       city: form.city,
       description: form.description,
       capacity,
+      max_reservations_per_user: maxReservationsPerUser,
       cover_image: coverImageUrl || null,
       tags: form.tags.split(',').map(tag => tag.trim()).filter(Boolean),
       status: form.status,
@@ -2548,21 +2554,47 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
       entry_policy: form.entry_policy,
       terms_and_conditions: form.terms_and_conditions,
     }
-    const eventQuery = event
-      ? supabase.from('events').update(eventPayload).eq('id', event.id).select().single()
-      : supabase.from('events').insert(eventPayload).select().single()
-    const { data: ev, error } = await eventQuery
+    try {
+      const eventId = event?.id ?? createdEventId
+      const saveEventBeforeTiers = !eventId || capacity >= Number(event?.capacity ?? capacity)
+      let savedEventId = eventId
 
-    if (error || !ev) {
-      if (uploadedCoverPath) await supabase.storage.from('event-covers').remove([uploadedCoverPath])
-      setError(error?.message ?? 'The event could not be created.')
-      setSaving(false)
-      return
-    }
-    if (ev) {
-      for (const tier of tiers) {
+      if (saveEventBeforeTiers) {
+        const eventQuery = eventId
+          ? supabase.from('events').update(eventPayload).eq('id', eventId).select().single()
+          : supabase.from('events').insert(eventPayload).select().single()
+        const { data: ev, error } = await eventQuery
+
+        if (error || !ev) {
+          if (uploadedCoverPath) await supabase.storage.from('event-covers').remove([uploadedCoverPath])
+          const message = error?.message ?? 'The event could not be created.'
+          setError(/max_reservations_per_user|schema cache/i.test(message)
+            ? 'The database is missing the reservation-limit update. Apply migration 110_organizer_reservation_limits.sql in Supabase, then try again.'
+            : message)
+          setSaving(false)
+          return
+        }
+        savedEventId = ev.id
+        setCreatedEventId(ev.id)
+      }
+
+      if (!savedEventId) {
+        setError('The event could not be identified. Please try again.')
+        setSaving(false)
+        return
+      }
+
+      const tiersToSave = [...tiers].sort((first, second) => {
+        const firstCurrentQuantity = event?.ticket_tiers?.find(item => item.id === first.id)?.quantity ?? 0
+        const secondCurrentQuantity = event?.ticket_tiers?.find(item => item.id === second.id)?.quantity ?? 0
+        const firstChange = Number.parseInt(first.quantity, 10) - firstCurrentQuantity
+        const secondChange = Number.parseInt(second.quantity, 10) - secondCurrentQuantity
+        return firstChange - secondChange
+      })
+      for (const tier of tiersToSave) {
+        const index = tiers.findIndex(item => item.id === tier.id && item.name === tier.name)
         const tierPayload = {
-          event_id: ev.id,
+          event_id: savedEventId,
           name: tier.name,
           price: parseInt(tier.price),
           quantity: parseInt(tier.quantity),
@@ -2573,18 +2605,36 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
           expires_at: tier.expires_at || null,
           group_size: Math.max(1, parseInt(tier.group_size) || 1),
         }
-        const { error: tierError } = tier.id
+        const tierResult = tier.id
           ? await supabase.from('ticket_tiers').update(tierPayload).eq('id', tier.id)
-          : await supabase.from('ticket_tiers').insert(tierPayload)
+          : await supabase.from('ticket_tiers').insert(tierPayload).select('id').single()
+        const tierError = tierResult.error
         if (tierError) {
           setError(tierError.message)
           setSaving(false)
           return
         }
+        if (!tier.id && tierResult.data?.id) {
+          setTiers(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, id: tierResult.data.id } : item))
+        }
       }
+
+      if (!saveEventBeforeTiers) {
+        const { data: ev, error } = await supabase.from('events').update(eventPayload).eq('id', savedEventId).select().single()
+        if (error || !ev) {
+          setError(error?.message ?? 'Event details could not be updated after saving ticket inventory.')
+          setSaving(false)
+          return
+        }
+        setCreatedEventId(ev.id)
+      }
+
+      setSaving(false)
+      onCreated()
+    } catch (saveError) {
+      setError(saveError instanceof Error ? `The event could not be saved: ${saveError.message}` : 'The event could not be saved. Check your connection and try again.')
+      setSaving(false)
     }
-    setSaving(false)
-    onCreated()
   }
 
   const f = (key: string, val: string) => setForm(p => ({ ...p, [key]: val }))
@@ -2652,7 +2702,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
       <div className="organizer-modal dashboard-form-modal organizer-event-wizard w-full overflow-hidden" style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
         <div className="organizer-event-wizard-header border-b px-5 py-4 sm:px-8" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
           <div className="flex items-start justify-between gap-4">
-            <div><p className="mb-1 text-[10px] font-bold uppercase tracking-[.18em]" style={{ color: 'var(--primary)' }}>{event ? 'Manage event' : 'Event setup'}</p><h2 className="font-black text-xl sm:text-2xl" style={{ fontFamily: 'Outfit, sans-serif' }}>{event ? 'Edit event' : 'Create an event'}</h2></div>
+            <div><p className="mb-1 text-[10px] font-bold uppercase tracking-[.18em]" style={{ color: 'var(--primary)' }}>{event || createdEventId ? 'Manage event' : 'Event setup'}</p><h2 className="font-black text-xl sm:text-2xl" style={{ fontFamily: 'Outfit, sans-serif' }}>{event || createdEventId ? 'Edit event' : 'Create an event'}</h2></div>
             <button type="button" onClick={onClose} className="organizer-event-wizard-exit"><ChevronLeft size={15} />Back to events</button>
           </div>
           <ol className="organizer-event-wizard-steps" aria-label="Event setup progress">
@@ -2768,6 +2818,12 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
               <input type="number" value={form.capacity} onChange={e => f('capacity', e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl text-sm outline-none" style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#fff' }} />
             </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--muted-foreground)' }}>Maximum reservations per account</label>
+              <input type="number" min="1" max={Number.parseInt(form.capacity, 10) || undefined} step="1" value={form.max_reservations_per_user} onChange={e => f('max_reservations_per_user', e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl text-sm outline-none" style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#fff' }} />
+              <p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>Each reservation currently issues one ticket. Attendees can reserve up to this number using one account.</p>
+            </div>
           </div>
           <div className="organizer-event-field organizer-event-field-description">
             <RichTextEditor id="event-description" label="Describe Your Event" value={form.description} onChange={value => f('description', value)} placeholder="Write a brief description of your event" maxLength={500} />
@@ -2834,6 +2890,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
                     <div><dt>{t('Date and time')}</dt><dd>{form.date ? formatLocaleDate(`${form.date}T12:00:00`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : t('Date not set')} · {form.time || t('Time TBA')}{form.end_date ? ` – ${formatLocaleDate(`${form.end_date}T12:00:00`, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}{form.end_time ? `, ${form.end_time}` : ''}</dd></div>
                     <div><dt>{t('Venue')}</dt><dd>{form.venue || t('Venue not set')}{form.city ? ` · ${form.city}` : ''}</dd></div>
                     <div><dt>{t('Category · capacity')}</dt><dd>{form.category} · {(Number.parseInt(form.capacity, 10) || 0).toLocaleString()} {t('people')}</dd></div>
+                    <div><dt>Maximum reservations per account</dt><dd>{Number.parseInt(form.max_reservations_per_user, 10) || 1}</dd></div>
                     {form.tags.trim() && <div><dt>{t('Tags / lineup')}</dt><dd>{form.tags}</dd></div>}
                     {form.description.trim() && <div><dt>{t('Description')}</dt><dd><RichTextContent value={form.description} /></dd></div>}
                   </dl>
@@ -2863,7 +2920,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
           <span>{t('Step')} {step} {t('of')} 3</span>
           {step < 3
             ? <button type="button" onClick={goToNextStep} className="organizer-event-wizard-next">{t('Continue')} <ArrowRightIcon size={15} /></button>
-            : <button type="button" onClick={handleSubmit} disabled={saving || invalidEventEnd} className="organizer-event-wizard-next" style={{ opacity: saving || invalidEventEnd ? 0.55 : 1 }}>{saving ? (event ? t('Saving…') : t('Creating…')) : event ? t('Confirm changes') : form.status === 'published' ? t('Confirm & publish') : t('Confirm & save draft')} <CheckIcon size={15} /></button>}
+            : <button type="button" onClick={handleSubmit} disabled={saving || invalidEventEnd} className="organizer-event-wizard-next" style={{ opacity: saving || invalidEventEnd ? 0.55 : 1 }}>{saving ? (event || createdEventId ? t('Saving…') : t('Creating…')) : event || createdEventId ? t('Confirm changes') : form.status === 'published' ? t('Confirm & publish') : t('Confirm & save draft')} <CheckIcon size={15} /></button>}
         </footer>
       </div>
     </section>

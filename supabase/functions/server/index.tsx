@@ -27,6 +27,7 @@ async function imageDataUrl(url: string): Promise<string | null> {
 }
 
 async function pdfAttachment(ticket: {
+  id?: string;
   qr_code: string;
   holder_name?: string | null;
   holder_email?: string | null;
@@ -40,96 +41,120 @@ async function pdfAttachment(ticket: {
   venue?: string | null;
   cover_image?: string | null;
 }, tier: { name?: string | null; price?: number | null; group_size?: number | null; expires_at?: string | null; extra_info?: string | null }) {
-  // Keep this layout in sync with DigitalTicketPage.createPdf().
+  // Match the attendee-facing admission ticket card; intentionally omit ticket status.
   const title = event.title || 'Event';
-  const date = event.date || '';
-  const time = event.time?.slice(0, 5) || '';
-  const venue = event.venue || '';
-  const ticketNumber = ticket.qr_code;
-  const ticketType = tier.name || 'REGULAR';
-  const ticketPrice = Number(tier.price) || 0;
-  const ticketHolderName = ticket.holder_name || order.holder_name || 'Guest';
-  const ticketContact = ticket.holder_phone || order.holder_phone || ticket.holder_email || order.holder_email || 'Customer details';
-  const purchasedAt = ticket.created_at
-    ? new Date(ticket.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-    : '—';
-  const ticketGroupSize = tier.group_size && tier.group_size > 1 ? tier.group_size : null;
-  const ticketExpiry = tier.expires_at
-    ? new Date(`${tier.expires_at}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-    : '';
-  const ticketExtraInfo = tier.extra_info?.trim() || '';
-  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [280, 140] });
+  const venue = event.venue || 'Venue to be announced';
+  const ticketCode = ticket.qr_code;
+  const ticketType = tier.name || 'Admission';
+  const ticketHolderName = ticket.holder_name || order.holder_name || 'Attendee';
+  const ticketReference = ticket.id || ticketCode;
+  const shortReference = ticketReference.slice(0, 12).toUpperCase() || '—';
+  const parsedDate = event.date ? new Date(`${event.date}T12:00:00`) : null;
+  const eventDate = parsedDate && !Number.isNaN(parsedDate.getTime())
+    ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(parsedDate)
+    : event.date || 'Date to be announced';
+  const eventTime = event.time?.slice(0, 5) || 'Time to be announced';
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [100, 170] });
+  const pageWidth = 100;
+  const pageHeight = 170;
   const cover = event.cover_image ? await imageDataUrl(event.cover_image) : null;
-  const qr = ticketNumber
-    ? await imageDataUrl(`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(ticketNumber)}&size=420x420&format=png`)
+  const qr = ticketCode
+    ? await imageDataUrl(`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(ticketCode)}&size=420x420&format=png`)
     : null;
 
-  pdf.setFillColor(10, 10, 10);
-  pdf.rect(0, 0, 280, 140, 'F');
+  pdf.setFillColor(241, 240, 235);
+  pdf.rect(0, 0, pageWidth, pageHeight, 'F');
+  pdf.setFillColor(41, 41, 41);
+  pdf.rect(0, 0, pageWidth, 52, 'F');
   if (cover) {
-    pdf.addImage(cover, 'JPEG', 0, 0, 280, 140);
-    pdf.setFillColor(5, 5, 5);
-    pdf.setGState(new pdf.GState({ opacity: 0.28 }));
-    pdf.rect(0, 0, 280, 140, 'F');
+    const coverFormat = cover.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    pdf.addImage(cover, coverFormat, 0, 0, pageWidth, 52);
+    pdf.setFillColor(0, 0, 0);
+    pdf.setGState(new pdf.GState({ opacity: 0.38 }));
+    pdf.rect(0, 0, pageWidth, 52, 'F');
     pdf.setGState(new pdf.GState({ opacity: 1 }));
   }
+
+  // Brand mark and event artwork header.
   pdf.setFillColor(249, 112, 21);
-  pdf.rect(0, 0, 18, 140, 'F');
-  pdf.setFillColor(250, 250, 250);
-  pdf.roundedRect(97, 28, 177, 90, 4, 4, 'F');
-  pdf.setTextColor(25, 25, 25);
-  pdf.setFontSize(12);
-  pdf.text(title.slice(0, 38), 103, 41);
-  pdf.setTextColor(70, 70, 70);
-  pdf.setFontSize(6);
-  pdf.text('DATE', 103, 48); pdf.text('TIME', 137, 48); pdf.text('TICKET TYPE', 163, 48);
-  pdf.setTextColor(25, 25, 25);
+  pdf.circle(11, 12, 3.2, 'F');
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7);
-  pdf.setTextColor(249, 112, 21);
+  pdf.text('Q', 11, 13.2, { align: 'center' });
+  pdf.setFontSize(9);
+  pdf.text('QPassa', 16, 13);
+  pdf.setFontSize(15);
+  const titleLines = pdf.splitTextToSize(title, 82).slice(0, 2);
+  pdf.text(titleLines, 8, titleLines.length > 1 ? 37 : 42);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(6.5);
+  pdf.text(pdf.splitTextToSize(venue, 82).slice(0, 1), 8, 48);
+
+  // Ticket details section.
+  pdf.setFillColor(241, 240, 235);
+  pdf.rect(0, 52, pageWidth, 49, 'F');
+  pdf.setTextColor(25, 25, 25);
+  pdf.setDrawColor(170, 170, 170);
+  pdf.setLineWidth(0.25);
+  pdf.setFontSize(7);
+  const tierWidth = Math.min(72, Math.max(18, pdf.getTextWidth(ticketType) + 8));
+  pdf.roundedRect(8, 57, tierWidth, 7, 3.5, 3.5, 'S');
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(6.5);
+  pdf.text(ticketType, 12, 61.6, { maxWidth: tierWidth - 8 });
+
+  pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(8);
-  pdf.text(ticketType.slice(0, 15), 163, 54);
+  pdf.text(eventDate, 8, 73);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(85, 85, 85);
+  pdf.setFontSize(6.5);
+  pdf.text(`${eventTime} · Local event time`, 8, 78);
+  pdf.setDrawColor(207, 206, 200);
+  pdf.line(8, 83, pageWidth - 8, 83);
+  pdf.setTextColor(85, 85, 85);
+  pdf.setFontSize(5.5);
+  pdf.text('ISSUED TO', 8, 89);
+  pdf.text('TICKET REFERENCE', 65, 89);
   pdf.setTextColor(25, 25, 25);
-  pdf.setFontSize(7);
-  pdf.text(date || '—', 103, 54); pdf.text(time || '—', 137, 54);
-  pdf.setTextColor(100, 100, 100);
-  pdf.setFontSize(6);
-  pdf.text('VENUE', 103, 62);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(6.5);
+  pdf.text(pdf.splitTextToSize(ticketHolderName, 52).slice(0, 2), 8, 94);
+  pdf.text(shortReference, 65, 94, { maxWidth: 27 });
+
+  // Perforated edge and detachable QR-code stub.
+  pdf.setFillColor(241, 240, 235);
+  pdf.circle(2, 101, 3, 'F');
+  pdf.circle(pageWidth - 2, 101, 3, 'F');
+  pdf.setDrawColor(170, 169, 169);
+  pdf.setLineDashPattern([1, 1], 0);
+  pdf.line(9, 101, pageWidth - 9, 101);
+  pdf.setLineDashPattern([], 0);
+
   pdf.setTextColor(25, 25, 25);
-  pdf.setFontSize(7);
-  pdf.text(venue.slice(0, 42) || '—', 103, 68);
-  pdf.setDrawColor(220, 220, 220);
-  pdf.line(103, 72, 226, 72);
-  pdf.setTextColor(100, 100, 100);
-  pdf.setFontSize(6);
-  pdf.text('TICKET HOLDER', 103, 79);
-  pdf.setTextColor(25, 25, 25);
-  pdf.setFontSize(8);
-  pdf.text(ticketHolderName.slice(0, 24), 103, 85);
-  pdf.setTextColor(100, 100, 100);
-  pdf.setFontSize(6);
-  pdf.text(ticketContact.slice(0, 28), 103, 91);
-  pdf.text('PRICE', 103, 99);
-  pdf.setTextColor(25, 25, 25);
-  pdf.setFontSize(7);
-  pdf.text(ticketPrice <= 0 ? 'Free' : `${ticketPrice.toLocaleString()} BIF`, 103, 105);
-  pdf.setTextColor(100, 100, 100);
-  pdf.text('PURCHASED', 145, 99);
-  pdf.setTextColor(25, 25, 25);
-  pdf.text(purchasedAt.slice(0, 20), 145, 105);
-  pdf.setTextColor(100, 100, 100);
-  let metadataY = 114;
-  if (ticketGroupSize) { pdf.text(`GROUP ${ticketGroupSize}`, 103, metadataY); metadataY += 5; }
-  if (ticketExpiry) pdf.text(`EXPIRES ${ticketExpiry}`, 145, 114);
-  if (ticketExtraInfo) pdf.text(`INFO: ${ticketExtraInfo.slice(0, 46)}`, 103, metadataY);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(6.5);
+  pdf.text('QPASSA TICKET', 8, 109);
+  // Small ticket-stub icon.
+  pdf.setDrawColor(65, 65, 65);
+  pdf.roundedRect(88, 106, 4, 3, 0.6, 0.6, 'S');
+  pdf.line(90, 106, 90, 109);
+  pdf.setFillColor(241, 240, 235);
+  pdf.circle(90, 107.5, 0.55, 'F');
+  pdf.setFillColor(255, 255, 255);
+  pdf.setDrawColor(220, 216, 207);
+  pdf.roundedRect(32, 114, 36, 36, 2.5, 2.5, 'FD');
   if (qr) {
-    pdf.addImage(qr, 'PNG', 238, 46, 29, 29);
-    pdf.setTextColor(45, 45, 45);
-    pdf.setFontSize(5);
-    pdf.text(ticketNumber.slice(0, 22) || 'Unavailable', 238, 82);
+    pdf.addImage(qr, 'PNG', 35, 117, 30, 30);
   }
-  pdf.setTextColor(130, 130, 130);
+  pdf.setFont('courier', 'normal');
+  pdf.setFontSize(4.5);
+  pdf.text(ticketReference, pageWidth / 2, 155, { align: 'center', maxWidth: 86 });
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(85, 85, 85);
   pdf.setFontSize(5);
-  pdf.text('Powered by QPassa', 244, 114);
+  pdf.text('Present this QR code at the event entrance.', pageWidth / 2, 160, { align: 'center' });
   return pdf.output('arraybuffer');
 }
 

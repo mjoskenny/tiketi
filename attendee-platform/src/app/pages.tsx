@@ -940,11 +940,14 @@ function FreeTicketCheckout({ event, initialTierId, onClose, onViewTicket }: { e
   const [issuedTierName, setIssuedTierName] = useState('');
   const [issuedQuantity, setIssuedQuantity] = useState(0);
   const [emailNotice, setEmailNotice] = useState('');
-  const existingReservation = attendeeData.orders.find(order => order.event_id === event.id && order.tickets.length > 0);
+  const accountReservations = attendeeData.orders.filter(order => order.event_id === event.id && ['pending', 'confirmed'].includes(order.status) && order.total === 0);
+  const existingReservation = accountReservations.find(order => order.tickets.length > 0);
   const existingTicketNumber = existingReservation ? Math.max(1, existingReservation.tickets.findIndex(ticket => ticket.status !== 'cancelled') + 1) : 1;
+  const maxReservationsPerUser = Math.max(1, event.maxReservationsPerUser || 1);
+  const hasReachedReservationLimit = accountReservations.length >= maxReservationsPerUser;
   const tier = freeTiers.find(item => item.id === tierId);
   const groupSize = 1;
-  const maxQuantity = tier && tier.quantity > tier.sold ? 1 : 0;
+  const maxQuantity = tier && tier.quantity > tier.sold && !hasReachedReservationLimit && !attendeeData.orderLoading ? 1 : 0;
   const issuedTicket = orderId ? attendeeData.orders.find(order => order.id === orderId)?.tickets[0] : undefined;
 
   useEffect(() => {
@@ -973,9 +976,9 @@ function FreeTicketCheckout({ event, initialTierId, onClose, onViewTicket }: { e
       p_reservation_key: reservationKey,
     });
     if (bookingError) {
-      if (/already reserved/i.test(bookingError.message)) {
+      if (/already reserved|maximum reservations/i.test(bookingError.message)) {
         await attendeeData.refreshOrders();
-        setError('');
+        setError(/maximum reservations/i.test(bookingError.message) ? 'You have reached the reservation limit for this event.' : '');
         setStep(0);
         setLoading(false);
         return;
@@ -1057,11 +1060,11 @@ function FreeTicketCheckout({ event, initialTierId, onClose, onViewTicket }: { e
           </div>;
         })}</div></fieldset> : <p className="checkout-notice"><strong>Tickets are not available yet.</strong><span className="mt-2 block">This event has no in-stock ticket types.</span></p>}
         {event.ticketTiers.some(option => Number(option.price) > 0) && <p role="status" className="checkout-notice mt-4"><strong>Paid tickets are not available yet.</strong><span className="mt-2 block">Checkout is currently available for free tickets only.</span></p>}
-        {tier && <div className="mt-6 flex items-center justify-between gap-3"><span className="text-sm">Reservation limit</span><span className="text-sm font-semibold">1 ticket per attendee per event</span></div>}
+        {tier && <div className="mt-6 flex items-center justify-between gap-3"><span className="text-sm">Reservations for this account</span><span className="text-sm font-semibold">{accountReservations.length} / {maxReservationsPerUser}</span></div>}
         <dl className="my-6 space-y-3 border-y border-[#ffffff24] py-5 text-sm"><div className="flex justify-between"><dt>{quantity * groupSize} free tickets</dt><dd>{formatPrice(0)}</dd></div><div className="flex justify-between pt-2 text-lg font-bold"><dt>Total</dt><dd>{formatPrice(0)}</dd></div></dl>
         {error && <p role="alert" className="mb-4 text-sm text-[#ffc8c8]">{error}</p>}
-        {existingReservation
-          ? <button className="white-action w-full" onClick={() => onViewTicket(existingReservation.id, existingTicketNumber)}>View ticket →</button>
+        {hasReachedReservationLimit && existingReservation
+          ? <button className="white-action w-full" onClick={() => onViewTicket(existingReservation.id, existingTicketNumber)}>Reservation limit reached · View ticket →</button>
           : <button className="white-action w-full" disabled={!tier || maxQuantity < 1} onClick={() => { setError(''); setStep(1); }}>Continue to details →</button>}
       </div>}
 

@@ -7,6 +7,7 @@ export type AttendeeTicketTier = {
   id: string;
   name: string;
   price: number;
+  maxReservationsPerUser: number;
   quantity: number;
   sold: number;
   group_size?: number | null;
@@ -128,7 +129,7 @@ export function AttendeeDataProvider({ children }: { children: ReactNode }) {
     setError('');
     const { data, error: queryError } = await supabase
       .from('events')
-      .select('id, organizer_id, title, category, date, end_date, time, end_time, venue, city, venue_latitude, venue_longitude, cover_image, description, refund_policy, entry_policy, terms_and_conditions, status, organizers(id, name, description, logo_url, city), ticket_tiers(id, name, price, quantity, sold, group_size, expires_at, description, ticket_type, consumable_amount, extra_info)')
+      .select('id, organizer_id, title, category, date, end_date, time, end_time, venue, city, venue_latitude, venue_longitude, cover_image, description, refund_policy, entry_policy, terms_and_conditions, status, max_reservations_per_user, organizers(id, name, description, logo_url, city), ticket_tiers(id, name, price, quantity, sold, group_size, expires_at, description, ticket_type, consumable_amount, extra_info)')
       .eq('status', 'published')
       .is('deleted_at', null)
       .order('date', { ascending: true });
@@ -159,6 +160,7 @@ export function AttendeeDataProvider({ children }: { children: ReactNode }) {
         organizer: organizer?.name ?? 'Event organizer',
         organizerLogo: organizer?.logo_url ?? null,
         price: tiers.length ? Math.min(...tiers.map(tier => Number(tier.price))) : 0,
+        maxReservationsPerUser: Math.max(1, Number(row.max_reservations_per_user) || 1),
         attending: `${tiers.reduce((sum, tier) => sum + Number(tier.sold || 0), 0)} tickets sold`,
         imagePosition: '50% 50%',
         tint: palette[index % palette.length],
