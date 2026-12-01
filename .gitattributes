@@ -144,3 +144,10 @@
 *.stl                filter=lfs diff=lfs merge=lfs -text
 *.nc                 filter=lfs diff=lfs merge=lfs -text
 *.mat                filter=lfs diff=lfs merge=lfs -text
+
+# Keep QPassa brand assets as regular Git blobs so Vercel receives real PNG data.
+/src/assets/qpassa-mark-black.png -filter -diff -merge -text
+/src/assets/qpassa-mark-white.png -filter -diff -merge -text
+/public/assets/qpassa-mark-black.png -filter -diff -merge -text
+/public/assets/qpassa-mark-white.png -filter -diff -merge -text
+/public/favicon.png -filter -diff -merge -text

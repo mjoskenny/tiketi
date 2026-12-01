@@ -144,3 +144,7 @@
 *.stl                filter=lfs diff=lfs merge=lfs -text
 *.nc                 filter=lfs diff=lfs merge=lfs -text
 *.mat                filter=lfs diff=lfs merge=lfs -text
+
+# Keep the attendee app's duplicate brand PNGs out of Git LFS for static hosting.
+/public/assets/qpassa-mark-black.png -filter -diff -merge -text
+/public/assets/qpassa-mark-white.png -filter -diff -merge -text
