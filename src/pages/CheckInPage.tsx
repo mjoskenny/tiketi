@@ -5,7 +5,7 @@ import { BrowserQRCodeReader, type IScannerControls } from '@zxing/browser'
 import { formatLocaleDateTime } from '../lib/locale'
 
 type Props = { eventId: string; eventTitle: string; canViewTicketRows: boolean; onTicketsChanged: () => void; onClose: () => void }
-type ScanResult = 'valid' | 'used' | 'invalid' | 'declined' | 'error' | null
+type ScanResult = 'valid' | 'used' | 'wrong_event' | 'invalid' | 'declined' | 'error' | null
 type ScanData = { event_title: string | null; holder_name: string | null; ticket_name: string | null; checked_in_at: string | null }
 
 const AlertIcon = ({ size = 24 }: { size?: number }) => (
@@ -84,7 +84,10 @@ export default function CheckInPanel({ eventId, eventTitle, canViewTicketRows, o
     setResult(null)
     setResultData(null)
     setScanError('')
-    const { data, error } = await supabase.rpc('check_in_ticket', { p_qr_code: normalizedCode })
+    const { data, error } = await supabase.rpc('check_in_ticket', {
+      p_qr_code: normalizedCode,
+      p_event_id: eventId,
+    })
     setScanning(false)
     if (error) {
       setScanError(error.message)
@@ -95,12 +98,12 @@ export default function CheckInPanel({ eventId, eventTitle, canViewTicketRows, o
     if (!ticket) { setResult('invalid'); return }
     const nextData: ScanData = ticket
     setResultData(nextData)
-    setResult(ticket.ticket_status === 'used' ? 'used' : ticket.ticket_status === 'valid' ? 'valid' : ticket.ticket_status === 'cancelled' ? 'declined' : 'invalid')
+    setResult(ticket.ticket_status === 'used' ? 'used' : ticket.ticket_status === 'valid' ? 'valid' : ticket.ticket_status === 'wrong_event' ? 'wrong_event' : ticket.ticket_status === 'cancelled' ? 'declined' : 'invalid')
     if (ticket.ticket_status === 'valid') {
       onTicketsChanged()
       if (canViewTicketRows) await loadScanCount()
       else setScanCount(count => count + 1)
-    } else if (ticket.ticket_status !== 'used' && canViewTicketRows) {
+    } else if (ticket.ticket_status !== 'used' && ticket.ticket_status !== 'wrong_event' && canViewTicketRows) {
       await loadScanCount()
     }
   }
@@ -247,7 +250,7 @@ export default function CheckInPanel({ eventId, eventTitle, canViewTicketRows, o
         )}
 
         {/* Invalid, declined, or unavailable */}
-        {(result === 'invalid' || result === 'declined' || result === 'error') && (
+        {(result === 'wrong_event' || result === 'invalid' || result === 'declined' || result === 'error') && (
           <div className="w-full max-w-sm text-center">
             <div className="rounded-3xl overflow-hidden mb-4" style={{ border: '2px solid #ef4444', background: 'rgba(239,68,68,0.05)' }}>
               <div className="py-8 px-6">
@@ -255,9 +258,9 @@ export default function CheckInPanel({ eventId, eventTitle, canViewTicketRows, o
                   style={{ background: 'rgba(239,68,68,0.15)', border: '3px solid #ef4444' }}>
                   <div style={{ color: '#ef4444' }}><XIcon size={30} /></div>
                 </div>
-                <h2 className="text-3xl font-bold mb-2" style={{ fontFamily: 'Outfit, sans-serif', color: '#ef4444' }}>{result === 'declined' ? 'Check-in Declined' : result === 'error' ? 'Check-in unavailable' : 'Invalid Ticket'}</h2>
+                <h2 className="text-3xl font-bold mb-2" style={{ fontFamily: 'Outfit, sans-serif', color: '#ef4444' }}>{result === 'wrong_event' ? 'Wrong event' : result === 'declined' ? 'Check-in Declined' : result === 'error' ? 'Check-in unavailable' : 'Invalid Ticket'}</h2>
                 <p className="text-sm" style={{ color: 'rgba(255,255,255,0.45)' }}>
-                  {result === 'declined' ? 'This event is cancelled, inactive, or has ended.' : result === 'error' ? scanError || 'The ticket service could not be reached. Try again.' : 'Code not found. Check the ticket or contact support.'}
+                  {result === 'wrong_event' ? 'This ticket was issued for a different event. It has not been checked in.' : result === 'declined' ? 'This event is cancelled, inactive, or has ended.' : result === 'error' ? scanError || 'The ticket service could not be reached. Try again.' : 'Code not found. Check the ticket or contact support.'}
                 </p>
               </div>
             </div>

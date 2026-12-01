@@ -17,26 +17,156 @@ const isCancelled = (order: AttendeeOrder) => ['cancelled', 'refunded'].includes
 
 async function downloadTicketPdf(order: AttendeeOrder, ticket: AttendeeOrder['tickets'][number]) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'mm', format: 'a5' });
-  const qr = qrcode(0, 'M');
-  qr.addData(ticket.qr_code);
-  qr.make();
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [100, 170] });
+  const pageWidth = 100;
+  const pageHeight = 170;
+  const ticketType = ticket.tier || 'Admission';
+  const ticketHolder = ticket.holder_name || 'Attendee';
+  const shortReference = (ticket.id || ticket.qr_code).slice(0, 12).toUpperCase() || '—';
+
+  const toJpegDataUrl = async (url: string) => {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      const imageBlob = await response.blob();
+      const imageUrl = URL.createObjectURL(imageBlob);
+      try {
+        const image = new Image();
+        image.src = imageUrl;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        if (!context) return null;
+        context.drawImage(image, 0, 0);
+        return canvas.toDataURL('image/jpeg', 0.88);
+      } finally {
+        URL.revokeObjectURL(imageUrl);
+      }
+    } catch {
+      return null;
+    }
+  };
+
+  const qrDataUrl = async () => {
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(ticket.qr_code);
+      qr.make();
+      const svg = qr.createSvgTag({ cellSize: 8, margin: 4, scalable: true });
+      const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      try {
+        const image = new Image();
+        image.src = svgUrl;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 800;
+        const context = canvas.getContext('2d');
+        if (!context) return null;
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/png');
+      } finally {
+        URL.revokeObjectURL(svgUrl);
+      }
+    } catch {
+      return null;
+    }
+  };
+
+  const [cover, qr] = await Promise.all([
+    order.image ? toJpegDataUrl(order.image) : Promise.resolve(null),
+    qrDataUrl(),
+  ]);
+
+  pdf.setFillColor(241, 240, 235);
+  pdf.rect(0, 0, pageWidth, pageHeight, 'F');
+  pdf.setFillColor(41, 41, 41);
+  pdf.rect(0, 0, pageWidth, 52, 'F');
+  if (cover) {
+    pdf.addImage(cover, 'JPEG', 0, 0, pageWidth, 52);
+    pdf.setFillColor(0, 0, 0);
+    pdf.setGState(new (pdf.GState as any)({ opacity: 0.38 }));
+    pdf.rect(0, 0, pageWidth, 52, 'F');
+    pdf.setGState(new (pdf.GState as any)({ opacity: 1 }));
+  }
+
+  pdf.setFillColor(249, 112, 21);
+  pdf.circle(11, 12, 3.2, 'F');
+  pdf.setTextColor(255, 255, 255);
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(20);
-  pdf.text('QPASSA TICKET', 14, 20);
-  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(7);
+  pdf.text('Q', 11, 13.2, { align: 'center' });
+  pdf.setFontSize(9);
+  pdf.text('QPassa', 16, 13);
   pdf.setFontSize(15);
-  pdf.text(pdf.splitTextToSize(order.title, 105), 14, 34);
-  pdf.setFontSize(10);
-  pdf.text(`Date: ${order.date} · ${order.time}`, 14, 55);
-  pdf.text(pdf.splitTextToSize(`Venue: ${order.location}`, 105), 14, 63);
-  pdf.text(`Ticket: ${ticket.tier || 'Admission'}`, 14, 76);
-  pdf.text(`Issued to: ${ticket.holder_name || 'Attendee'}`, 14, 84);
-  pdf.text(`Status: ${ticket.status.toUpperCase()}`, 14, 92);
-  pdf.text(`Reference: ${ticket.id}`, 14, 100);
-  pdf.addImage(qr.createDataURL(5, 2), 'PNG', 95, 31, 48, 48);
+  const titleLines = pdf.splitTextToSize(order.title || 'Event', 82).slice(0, 2);
+  pdf.text(titleLines, 8, titleLines.length > 1 ? 37 : 42);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(6.5);
+  pdf.text(pdf.splitTextToSize(order.location || 'Venue to be announced', 82).slice(0, 1), 8, 48);
+
+  pdf.setFillColor(241, 240, 235);
+  pdf.rect(0, 52, pageWidth, 49, 'F');
+  pdf.setTextColor(25, 25, 25);
+  pdf.setDrawColor(170, 170, 170);
+  pdf.setLineWidth(0.25);
+  pdf.setFontSize(7);
+  const tierWidth = Math.min(72, Math.max(18, pdf.getTextWidth(ticketType) + 8));
+  pdf.roundedRect(8, 57, tierWidth, 7, 3.5, 3.5, 'S');
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(6.5);
+  pdf.text(ticketType, 12, 61.6, { maxWidth: tierWidth - 8 });
+  pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(8);
-  pdf.text('Present this QR code to event staff.', 115, 84);
+  pdf.text(order.date || 'Date to be announced', 8, 73);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(85, 85, 85);
+  pdf.setFontSize(6.5);
+  pdf.text(`${order.time || 'Time to be announced'} · Local event time`, 8, 78);
+  pdf.setDrawColor(207, 206, 200);
+  pdf.line(8, 83, pageWidth - 8, 83);
+  pdf.setTextColor(85, 85, 85);
+  pdf.setFontSize(5.5);
+  pdf.text('ISSUED TO', 8, 89);
+  pdf.text('TICKET REFERENCE', 65, 89);
+  pdf.setTextColor(25, 25, 25);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(6.5);
+  pdf.text(pdf.splitTextToSize(ticketHolder, 52).slice(0, 2), 8, 94);
+  pdf.text(shortReference, 65, 94, { maxWidth: 27 });
+
+  pdf.setFillColor(241, 240, 235);
+  pdf.circle(2, 101, 3, 'F');
+  pdf.circle(pageWidth - 2, 101, 3, 'F');
+  pdf.setDrawColor(170, 169, 169);
+  pdf.setLineDashPattern([1, 1], 0);
+  pdf.line(9, 101, pageWidth - 9, 101);
+  pdf.setLineDashPattern([], 0);
+  pdf.setTextColor(25, 25, 25);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(6.5);
+  pdf.text('QPASSA TICKET', 8, 109);
+  pdf.setDrawColor(65, 65, 65);
+  pdf.roundedRect(88, 106, 4, 3, 0.6, 0.6, 'S');
+  pdf.line(90, 106, 90, 109);
+  pdf.setFillColor(241, 240, 235);
+  pdf.circle(90, 107.5, 0.55, 'F');
+  pdf.setFillColor(255, 255, 255);
+  pdf.setDrawColor(220, 216, 207);
+  pdf.roundedRect(32, 114, 36, 36, 2.5, 2.5, 'FD');
+  if (qr) pdf.addImage(qr, 'PNG', 35, 117, 30, 30);
+  pdf.setFont('courier', 'normal');
+  pdf.setFontSize(4.5);
+  pdf.text(ticket.id || ticket.qr_code, pageWidth / 2, 155, { align: 'center', maxWidth: 86 });
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(85, 85, 85);
+  pdf.setFontSize(5);
+  pdf.text('Present this QR code at the event entrance.', pageWidth / 2, 160, { align: 'center' });
+
   pdf.save(`qpassa-ticket-${ticket.id.slice(0, 8)}.pdf`);
 }
 
@@ -203,7 +333,7 @@ const helpSections: { title: string; questions: HelpQuestion[] }[] = [
     { question: 'How do I reserve a free ticket?', paragraphs: ['Follow these steps:'], steps: ['Sign in to your QPassa account.', 'Open the event you want to attend.', 'Select an eligible free ticket category.', 'Enter the required attendee information.', 'Submit your reservation.'], afterSteps: ['You will receive a confirmation when the reservation is successfully completed.'] },
     { question: 'Are paid tickets available through the public checkout?', paragraphs: ['Not currently. The public attendee checkout currently supports free tickets only. Paid ticket purchasing through the public attendee checkout is not yet operational.'] },
     { question: 'Why can I see a ticket price but cannot purchase the ticket?', paragraphs: ['Some events may display paid ticket categories even though paid attendee checkout is not yet available. Only eligible zero-price tickets can currently be reserved through the public checkout.'] },
-    { question: 'How many free tickets can I reserve?', paragraphs: ['You can reserve one free ticket for an event per QPassa account. The reservation must be confirmed using your verified account email and is subject to ticket availability.'] },
+    { question: 'How many free tickets can I reserve?', paragraphs: ['The event organizer sets the maximum number of free ticket reservations allowed per QPassa account. Your limit and remaining reservations are shown during checkout. Reservations require a verified account email and are subject to ticket availability.'] },
     { question: 'Where can I find my tickets?', paragraphs: ['Sign in to your QPassa account and open your account’s orders or tickets section.'] },
     { question: 'Does every reservation automatically create a ticket?', paragraphs: ['A ticket is created after the reservation is successfully processed and confirmed by the platform.'] },
     { question: 'What is a ticket QR code?', paragraphs: ['A QR code is a digital reference used by event staff to validate a ticket through the available check-in process.'] },
