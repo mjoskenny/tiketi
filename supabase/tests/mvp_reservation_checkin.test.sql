@@ -38,7 +38,7 @@ ON CONFLICT (id) DO NOTHING;
 
 UPDATE public.platform_settings SET ticket_sales_enabled = TRUE WHERE id = TRUE;
 
-SELECT extensions.plan(13);
+SELECT extensions.plan(15);
 SELECT extensions.is(
   has_function_privilege('authenticated', 'public.create_free_ticket_order(uuid,uuid,integer,text,text,uuid,text)', 'EXECUTE'),
   TRUE,
@@ -68,6 +68,20 @@ SELECT extensions.is(
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000001', TRUE);
 SELECT set_config('request.jwt.claims', '{"sub":"91000000-0000-4000-8000-000000000001","role":"authenticated"}', TRUE);
+
+SELECT throws_ok(
+  $$SELECT public.create_free_ticket_order(
+    '93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001',
+    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000000'
+  )$$,
+  'P0001',
+  'Confirm that you are at least 18 years old before reserving a free ticket',
+  'a free reservation requires an age attestation'
+);
+SELECT extensions.lives_ok(
+  $$SELECT public.record_my_18_plus_attestation()$$,
+  'an authenticated attendee can record an age attestation'
+);
 
 SELECT extensions.is(
   public.create_free_ticket_order(
