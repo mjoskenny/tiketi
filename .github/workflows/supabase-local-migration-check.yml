@@ -7,11 +7,13 @@ on:
       - work/organizer-dashboard-redesign
     paths:
       - "supabase/migrations/**"
+      - "supabase/tests/**"
       - "supabase/config.toml"
       - ".github/workflows/supabase-local-migration-check.yml"
   pull_request:
     paths:
       - "supabase/migrations/**"
+      - "supabase/tests/**"
       - "supabase/config.toml"
       - ".github/workflows/supabase-local-migration-check.yml"
 
