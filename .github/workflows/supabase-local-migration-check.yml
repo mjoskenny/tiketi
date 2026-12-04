@@ -40,3 +40,6 @@ jobs:
 
       - name: Rebuild local database from repository migrations
         run: supabase db reset --local
+
+      - name: Test free reservation limits and event-scoped check-in
+        run: supabase test db supabase/tests/mvp_reservation_checkin.test.sql
