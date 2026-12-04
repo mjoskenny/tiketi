@@ -32,6 +32,9 @@ jobs:
         with:
           version: latest
 
+      - name: Disable app fixture seeding for migration-only validation
+        run: printf '\n[db.seed]\nenabled = false\n' >> supabase/config.toml
+
       - name: Start isolated local Supabase
         run: supabase start
 
