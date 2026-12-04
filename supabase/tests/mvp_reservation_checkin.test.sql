@@ -72,7 +72,7 @@ SELECT set_config('request.jwt.claims', '{"sub":"91000000-0000-4000-8000-0000000
 SELECT throws_ok(
   $$SELECT public.create_free_ticket_order(
     '93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001',
-    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000000'
+    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000000'::UUID
   )$$,
   'P0001',
   'Confirm that you are at least 18 years old before reserving a free ticket',
@@ -86,18 +86,18 @@ SELECT extensions.lives_ok(
 SELECT extensions.is(
   public.create_free_ticket_order(
     '93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001',
-    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000001'
+    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000001'::UUID
   ),
   public.create_free_ticket_order(
     '93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001',
-    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000001'
+    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000001'::UUID
   ),
   'repeating the same reservation key returns the same order'
 );
 SELECT extensions.is(
   public.create_free_ticket_order(
     '93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001',
-    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000002'
+    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000002'::UUID
   ) IS NOT NULL,
   TRUE,
   'a second distinct reservation is allowed up to the configured event limit'
@@ -105,7 +105,7 @@ SELECT extensions.is(
 SELECT throws_ok(
   $$SELECT public.create_free_ticket_order(
     '93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001',
-    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000003'
+    1, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000003'::UUID
   )$$,
   'P0001',
   'Maximum reservations per account reached for this event',
@@ -114,7 +114,7 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$SELECT public.create_free_ticket_order(
     '93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001',
-    2, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000004'
+    2, 'Ignored Name', 'ignored@example.test', '95000000-0000-4000-8000-000000000004'::UUID
   )$$,
   'P0001',
   'Only one ticket per reservation is available',
