@@ -2,6 +2,13 @@ name: Supabase local migration check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - work/organizer-dashboard-redesign
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/config.toml"
+      - ".github/workflows/supabase-local-migration-check.yml"
   pull_request:
     paths:
       - "supabase/migrations/**"
