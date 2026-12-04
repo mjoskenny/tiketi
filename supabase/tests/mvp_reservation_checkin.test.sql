@@ -38,7 +38,7 @@ ON CONFLICT (id) DO NOTHING;
 
 UPDATE public.platform_settings SET ticket_sales_enabled = TRUE WHERE id = TRUE;
 
-SELECT extensions.plan(15);
+SELECT extensions.plan(16);
 SELECT extensions.is(
   has_function_privilege('authenticated', 'public.create_free_ticket_order(uuid,uuid,integer,text,text,uuid,text)', 'EXECUTE'),
   TRUE,
@@ -133,6 +133,11 @@ SELECT set_config('request.jwt.claim.sub', '91000000-0000-4000-8000-000000000002
 SELECT set_config('request.jwt.claims', '{"sub":"91000000-0000-4000-8000-000000000002","role":"authenticated"}', TRUE);
 SET LOCAL ROLE authenticated;
 
+SELECT extensions.is(
+  public.has_organizer_permission('92000000-0000-4000-8000-000000000001', 'checkin'),
+  TRUE,
+  'the approved event organizer has check-in permission for its organizer workspace'
+);
 SELECT extensions.is(
   (SELECT ticket_status FROM public.check_in_ticket(
     (SELECT t.qr_code FROM public.tickets t JOIN public.orders o ON o.id = t.order_id
