@@ -37,7 +37,3 @@ jobs:
 
       - name: Rebuild local database from repository migrations
         run: supabase db reset --local
-
-      - name: Stop isolated local Supabase
-        if: always()
-        run: supabase stop --no-backup
