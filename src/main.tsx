@@ -1,6 +1,6 @@
 import ReactDOM from "react-dom/client";
 
-const internalPlatformPath = /^\/(dashboard|admin-dashboard|organizer-setup)(\/|$)/.test(window.location.pathname);
+const internalPlatformPath = /^\/(dashboard|admin-dashboard|organizer-setup|organizer)(\/|$)/.test(window.location.pathname);
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 

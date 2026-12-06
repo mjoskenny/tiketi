@@ -1,8 +1,9 @@
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
-import { ArrowRight, Building2, Check, Clock3, FileCheck2, ImagePlus, Plus, RefreshCw, Sparkles, Upload, X } from 'lucide-react'
+import { ArrowRight, CalendarDays, ClipboardList, Clock3, FileCheck2, ImagePlus, LayoutDashboard, Plus, RefreshCw, Settings, Sparkles, Upload, UsersRound, X } from 'lucide-react'
 import { QPassaMark } from '../components/QPassaMark'
+import OrganizerDashboardNav from '../components/OrganizerDashboardNav'
 import { useAuth } from '../context/AuthContext'
-import { supabase } from '../lib/supabase'
+import { signOut, supabase } from '../lib/supabase'
 import { EVENT_CATEGORIES } from '../lib/eventCategories'
 
 type Props = { navigate: (page: string) => void }
@@ -167,7 +168,7 @@ function Section({ title, description, number, children }: { title: string; desc
 }
 
 export default function OrganizerSetupPage({ navigate }: Props) {
-  const { user, profile, organizer, refreshProfile } = useAuth()
+  const { user, profile, organizer, organizerOptions, switchOrganizer, teamMembership, refreshProfile } = useAuth()
   const [application, setApplication] = useState<Application | null>(null)
   const [form, setForm] = useState<SetupForm>(() => emptyForm(profile?.full_name ?? '', profile?.email ?? user?.email ?? '', profile?.phone ?? ''))
   const [loading, setLoading] = useState(true)
@@ -175,6 +176,30 @@ export default function OrganizerSetupPage({ navigate }: Props) {
   const [uploading, setUploading] = useState<string[]>([])
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768)
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    window.localStorage.setItem('qpassa-theme', next)
+    setTheme(next)
+  }
+  const dashboardNavItems = [
+    { key: 'overview', label: 'Overview' },
+    { key: 'events', label: 'Events' },
+    { key: 'orders', label: 'Reservations' },
+    { key: 'customers', label: 'Attendees' },
+    { key: 'settings', label: 'Settings' },
+  ]
+  const dashboardNavIcons = { overview: LayoutDashboard, events: CalendarDays, orders: ClipboardList, customers: UsersRound, settings: Settings }
+  const dashboardSectionPaths = { overview: '/dashboard/overview', events: '/dashboard/events', orders: '/dashboard/orders', customers: '/dashboard/customers', settings: '/dashboard/settings' }
+  const dashboardNavGroups = [{ label: 'Dashboard', keys: dashboardNavItems.map(item => item.key) }]
+  const openDashboardPath = (path: string) => {
+    navigate('dashboard')
+    if (window.location.pathname !== path) window.history.pushState({}, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
 
   useEffect(() => {
     if (!user) return
@@ -453,25 +478,52 @@ export default function OrganizerSetupPage({ navigate }: Props) {
   const pending = application?.status === 'pending'
   const needsChanges = application?.status === 'changes_requested' || application?.status === 'rejected'
   return (
-    <main className="organizer-setup-page">
+    <div className="organizer-dashboard-shell flex min-h-screen" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
+      <OrganizerDashboardNav
+        isOpen={sidebarOpen}
+        onToggle={() => setSidebarOpen(value => !value)}
+        currentSection="settings"
+        navItems={dashboardNavItems}
+        navGroups={dashboardNavGroups}
+        navIcons={dashboardNavIcons}
+        sectionPaths={dashboardSectionPaths}
+        onSelectSection={section => openDashboardPath(dashboardSectionPaths[section as keyof typeof dashboardSectionPaths] ?? '/dashboard/overview')}
+        organizationName={organizer?.name || form.publicName || 'Organization setup'}
+        organizationLogoUrl={organizer?.logo_url ?? null}
+        organizationRole={organizer && organizer.user_id !== profile?.id ? teamMembership?.organizer_roles?.name ?? 'Team member' : 'Owner'}
+        organizerOptions={organizerOptions}
+        activeOrganizerId={organizer?.id ?? ''}
+        onSwitchOrganizer={switchOrganizer}
+        fullName={profile?.full_name?.trim() || organizer?.name || 'QPassa user'}
+        email={profile?.email || user.email || ''}
+        avatarUrl={profile?.profile_image || profile?.avatar_url || null}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        searchValue=""
+        onSearchChange={() => {}}
+        onSearch={() => {}}
+        canCreateEvent={Boolean(organizer)}
+        onCreateEvent={() => openDashboardPath('/dashboard/events/new')}
+        notifications={[]}
+        onOpenNotification={() => {}}
+        onViewNotifications={() => openDashboardPath('/dashboard/overview')}
+        onOpenSettings={() => openDashboardPath('/dashboard/settings')}
+        onSignOut={() => { void signOut() }}
+      />
+      <div className={`organizer-dashboard-main flex min-w-0 flex-1 flex-col ${sidebarOpen ? 'organizer-sidebar-is-open' : ''}`}>
+        <main className="flex-1 min-w-0 flex flex-col">
+          <div className="flex-1 overflow-auto px-4 pb-4 pt-3">
+      <section className="organizer-setup-page">
       <div className="organizer-setup-shell">
-        <button type="button" className="organizer-setup-brand" onClick={() => navigate('dashboard')} aria-label="Back to organizer dashboard"><QPassaMark className="organizer-setup-brand-mark" /><span>QPassa</span></button>
         <div className="organizer-setup-content">
           <div className="organizer-setup-intro">
-            <span className="organizer-setup-eyebrow"><Building2 size={15} /> ORGANIZER APPLICATION</span>
-            <h1>{pending ? 'Your application is under review.' : needsChanges ? 'Update and resubmit.' : organizer?.user_id === user.id ? 'Complete your organization profile.' : 'Tell us about your organization.'}</h1>
-            <p>{pending ? 'A platform reviewer is checking the information you submitted. Organizer access is enabled only after approval.' : organizer?.user_id === user.id ? 'Update your organization profile and submit the changes for review.' : 'Set up your organization profile, then submit it for platform review.'}</p>
+            <h1>{pending ? 'Your application is under review.' : needsChanges ? 'Update and resubmit.' : organizer?.user_id === user.id ? 'Complete your organization profile.' : 'Create Organization'}</h1>
+            <p>{pending ? 'A platform reviewer is checking the information you submitted. Organizer access is enabled only after approval.' : organizer?.user_id === user.id ? 'Update your organization profile and submit the changes for review.' : 'Give your organization a name and add basic info.'}</p>
             {pending && <div className="organizer-setup-status"><Clock3 size={17} /><div><strong>Submission pending</strong><small>Submitted applications cannot be edited while review is in progress.</small></div></div>}
             {needsChanges && <div className="organizer-setup-status organizer-setup-status-warning"><RefreshCw size={17} /><div><strong>{application?.status === 'changes_requested' ? 'Changes requested' : 'Application rejected'}</strong><small>{application?.rejection_reason || 'Review the details, make corrections, and submit again.'}</small></div></div>}
-            <div className="organizer-setup-benefits">
-              <span><Check size={15} /> Save a draft as you go</span>
-              <span><Check size={15} /> Application reviewed by our team</span>
-              <span><Check size={15} /> Access your organizer workspace after approval</span>
-            </div>
           </div>
 
           <form className="organizer-setup-form" onSubmit={event => { event.preventDefault(); void saveDraft(true) }}>
-            <div className="organizer-setup-form-heading"><span>{application?.is_reapplication || organizer?.user_id === user.id ? 'R' : '01'}</span><div><strong>{application?.is_reapplication || organizer?.user_id === user.id ? 'Organization profile application' : 'Organization setup'}</strong><small>{application ? `Status: ${application.status.replace('_', ' ')}` : 'Your details are saved to your application'}</small></div></div>
             {error && <p className="organizer-setup-error" role="alert">{error}</p>}
             {message && <p className="organizer-setup-success" role="status">{message}</p>}
 
@@ -479,7 +531,7 @@ export default function OrganizerSetupPage({ navigate }: Props) {
               <p className="organizer-setup-note">Your submitted details are locked until the reviewer completes the review.</p>
             ) : (
               <>
-                <Section number="01" title="Organization Details" description="Tell us about your organization and its work.">
+                <Section number="01" title="Organization Details">
                   <div className="organizer-setup-field-row">
                     <Field label="Organization Name"><input required value={form.publicName} onChange={event => setForm(current => ({ ...current, publicName: event.target.value }))} placeholder="Enter Organization Name" /></Field>
                     <Field label="Category"><select required value={form.category} onChange={event => setForm(current => ({ ...current, category: event.target.value }))}><option value="">Select category</option>{EVENT_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}</select></Field>
@@ -583,6 +635,10 @@ export default function OrganizerSetupPage({ navigate }: Props) {
         </div>
         <button type="button" className="organizer-setup-back" onClick={() => navigate('dashboard')}>Back to your dashboard</button>
       </div>
-    </main>
+      </section>
+          </div>
+        </main>
+      </div>
+    </div>
   )
 }

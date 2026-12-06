@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  Compass,
   LogOut,
   Menu,
   Plus,
@@ -35,6 +36,7 @@ type Props = {
   sectionPaths: Record<string, string>
   onSelectSection: (section: string) => void
   organizationName: string
+  organizationLogoUrl: string | null
   organizationRole: string
   organizerOptions: OrganizerOption[]
   activeOrganizerId: string
@@ -53,7 +55,7 @@ type Props = {
   onOpenNotification: (notification: OrganizerNotice) => void
   onViewNotifications: () => void
   onOpenSettings: () => void
-  onNavigate: (page: string, extra?: unknown) => void
+  onNavigate?: (path: string) => void
   onSignOut: () => void
 }
 
@@ -82,6 +84,7 @@ export default function OrganizerDashboardNav({
   sectionPaths,
   onSelectSection,
   organizationName,
+  organizationLogoUrl,
   organizationRole,
   organizerOptions,
   activeOrganizerId,
@@ -123,8 +126,8 @@ export default function OrganizerDashboardNav({
         <div className="qpassa-workspace-org-wrap">
           <button type="button" className="qpassa-workspace-org-switcher" aria-label={t('Switch organization')} aria-expanded={openPanel === 'organizations'} onClick={() => setOpenPanel(value => value === 'organizations' ? null : 'organizations')}>
             <span className="qpassa-workspace-org-avatar">
-              {organizerOptions.find(option => option.organizer.id === activeOrganizerId)?.organizer.logo_url
-                ? <img src={organizerOptions.find(option => option.organizer.id === activeOrganizerId)?.organizer.logo_url ?? ''} alt="" />
+              {organizationLogoUrl
+                ? <img src={organizationLogoUrl} alt="" />
                 : <Building2 size={15} strokeWidth={1.8} />}
             </span>
             <span className="qpassa-workspace-org-copy"><strong>{organizationName}</strong><small>{organizationRole}</small></span>
@@ -141,9 +144,6 @@ export default function OrganizerDashboardNav({
           </div>}
         </div>
         <nav className="qpassa-workspace-links" aria-label="Organizer dashboard sections">
-          <div className="qpassa-workspace-language-switcher" style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'flex-start' }}>
-            <LanguageSwitcher bare />
-          </div>
           {navGroups.map(group => {
             const groupItems = group.keys.flatMap(key => {
               const item = navItems.find(candidate => candidate.key === key)
@@ -159,7 +159,7 @@ export default function OrganizerDashboardNav({
                   href={sectionPaths[item.key]}
                   aria-current={currentSection === item.key ? 'page' : undefined}
                   onClick={event => { event.preventDefault(); closePanel(); onSelectSection(item.key) }}
-                  className="qpassa-workspace-link"
+                  className={`qpassa-workspace-link${item.key === 'settings' ? ' is-settings-link' : ''}`}
                 >
                   {Icon && <Icon size={16} strokeWidth={1.8} aria-hidden="true" />}
                   <span>{item.label}</span>
@@ -171,16 +171,16 @@ export default function OrganizerDashboardNav({
         </nav>
 
         {canCreateEvent && <div className="qpassa-workspace-create-card">
-          <span className="qpassa-workspace-create-mark"><Plus size={15} strokeWidth={2.2} /></span>
           <strong>{t('Ready to host?')}</strong>
           <span>{t('Bring your next event to life.')}</span>
-          <button type="button" onClick={onCreateEvent}>{t('Create an event')} <Plus size={13} strokeWidth={2} /></button>
+          <button type="button" onClick={onCreateEvent}>{t('Create an event')}</button>
           <small className="qpassa-workspace-create-context">{t('Organizer dashboard')}</small>
         </div>}
 
         <div className="qpassa-workspace-user-wrap">
           {openPanel === 'profile' && <div className="qpassa-workspace-user-menu" role="menu">
             <p title={email}>{email || fullName || organizationName}</p>
+            <div className="qpassa-workspace-language-row"><span>{t('Language')}</span><LanguageSwitcher bare showLabel menuItem /></div>
             <button type="button" role="menuitem" onClick={() => { closePanel(); onOpenSettings() }}><UserRoundIcon />{t('Account settings')}</button>
             <button type="button" role="menuitem" onClick={onSignOut} className="is-signout"><LogOut size={15} strokeWidth={1.8} />{t('Sign out')}</button>
           </div>}
@@ -207,6 +207,10 @@ export default function OrganizerDashboardNav({
           <span className="qpassa-workspace-current-page">{navItems.find(item => item.key === currentSection)?.label ?? t('Overview')}</span>
         </div>
         <div className="qpassa-workspace-header-actions">
+          <a className="qpassa-workspace-attendee-link" href="/" aria-label={t('Explore events')} onClick={event => { if (onNavigate) { event.preventDefault(); onNavigate('/') } }}>
+            <Compass size={15} strokeWidth={1.8} aria-hidden="true" />
+            <span>{t('Explore events')}</span>
+          </a>
           <label className="qpassa-workspace-search">
             <Search size={16} strokeWidth={1.8} aria-hidden="true" />
             <input value={searchValue} onChange={event => onSearchChange(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') onSearch() }} placeholder={t('Search')} aria-label={t('Search events')} />

@@ -15,7 +15,7 @@
 }
 
 #root .organizer-dashboard-shell .organizer-overview-page {
-  gap: 1.35rem;
+  gap: 1.5rem !important;
 }
 
 #root .organizer-dashboard-shell .organizer-dashboard-overview-heading {
@@ -36,8 +36,13 @@
 
 #root .organizer-dashboard-shell .organizer-overview-stat-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .8rem;
+  gap: 1.25rem;
 }
+
+#root .organizer-dashboard-shell .organizer-overview-feature-left,
+#root .organizer-dashboard-shell .organizer-overview-feature-grid,
+#root .organizer-dashboard-shell .organizer-overview-bottom-grid,
+#root .organizer-dashboard-shell .organizer-overview-quick-grid { gap: 1.25rem; }
 
 #root .organizer-dashboard-shell .organizer-overview-stat {
   min-height: 126px;
@@ -102,6 +107,14 @@
   border-radius: 18px;
   background: var(--organizer-mvp-surface);
   box-shadow: none;
+}
+
+@media (max-width: 760px) {
+  #root .organizer-dashboard-shell .organizer-overview-stat-grid,
+  #root .organizer-dashboard-shell .organizer-overview-feature-left,
+  #root .organizer-dashboard-shell .organizer-overview-feature-grid,
+  #root .organizer-dashboard-shell .organizer-overview-bottom-grid,
+  #root .organizer-dashboard-shell .organizer-overview-quick-grid { gap: 1rem; }
 }
 
 #root .organizer-dashboard-shell .organizer-overview-panel-heading {
@@ -605,6 +618,10 @@
 #root .organizer-dashboard-shell .organizer-overview-quick-heading > span,
 #root .organizer-dashboard-shell .organizer-overview-card-kicker { color: var(--muted-foreground) !important; }
 #root .organizer-dashboard-shell .organizer-overview-quick-grid > button { min-height: 60px; border: 1px solid transparent !important; border-radius: 15px !important; color: var(--foreground) !important; }
+#root .organizer-dashboard-shell .organizer-overview-quick-grid > button,
+#root .organizer-dashboard-shell .organizer-overview-quick-grid > button:hover { box-shadow: none !important; }
+:root[data-theme='dark'] #root .organizer-dashboard-shell .organizer-overview-quick-grid > button,
+:root[data-theme='dark'] #root .organizer-dashboard-shell .organizer-overview-quick-grid > button:hover { box-shadow: none !important; }
 #root .organizer-dashboard-shell .organizer-overview-quick-grid > button:hover { border-color: var(--border) !important; background: var(--hover) !important; }
 #root .organizer-dashboard-shell .organizer-overview-quick-grid > button small { color: var(--muted-foreground) !important; }
 #root .organizer-dashboard-shell .organizer-overview-calendar { padding: 1rem; }
@@ -654,10 +671,10 @@
 #root .organizer-dashboard-shell .organizer-dashboard-main a[style*="var(--primary)"]:hover,
 #root .organizer-dashboard-shell .qpassa-workspace-create:hover,
 #root .organizer-dashboard-shell .organizer-events-create:hover { background: var(--primary-hover) !important; color: var(--primary-foreground) !important; transform: translateY(-1px); }
-#root .organizer-dashboard-shell .qpassa-workspace-sidebar { border: 1px solid var(--border); border-radius: 24px; background: var(--background-secondary); box-shadow: 0 18px 48px rgba(0, 0, 0, .22); }
+#root .organizer-dashboard-shell .qpassa-workspace-sidebar { border: 0; border-radius: 24px; background: var(--background-secondary); box-shadow: 0 18px 48px rgba(0, 0, 0, .22); }
 #root .organizer-dashboard-shell .qpassa-workspace-org-wrap { border-bottom-color: var(--border); }
 #root .organizer-dashboard-shell .qpassa-workspace-org-switcher,
-#root .organizer-dashboard-shell .qpassa-workspace-user { border: 1px solid var(--border) !important; border-radius: 16px !important; background: var(--card) !important; color: var(--foreground) !important; }
+#root .organizer-dashboard-shell .qpassa-workspace-user { border: 0 !important; border-radius: 16px !important; background: var(--card) !important; color: var(--foreground) !important; }
 #root .organizer-dashboard-shell .qpassa-workspace-org-avatar,
 #root .organizer-dashboard-shell .qpassa-workspace-user-avatar { border: 1px solid var(--border); border-radius: 50%; background: var(--muted) !important; color: var(--foreground) !important; }
 #root .organizer-dashboard-shell .qpassa-workspace-link { min-height: 44px; margin-block: .12rem; padding-inline: .75rem; border-radius: 14px; color: var(--muted-foreground); font-size: .86rem; font-weight: 550; }
@@ -668,7 +685,7 @@
 #root .organizer-dashboard-shell .qpassa-workspace-user-copy strong { font-size: .78rem; }
 #root .organizer-dashboard-shell .qpassa-workspace-user-copy small { font-size: .68rem; }
 #root .organizer-dashboard-shell .qpassa-workspace-header,
-#root .organizer-dashboard-shell .qpassa-workspace-header.is-scrolled { min-height: 4.2rem; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--background) 92%, transparent) !important; color: var(--foreground) !important; box-shadow: none !important; backdrop-filter: blur(18px); }
+#root .organizer-dashboard-shell .qpassa-workspace-header.is-scrolled { min-height: 4.2rem; border: 0; background: color-mix(in srgb, var(--background) 92%, transparent) !important; color: var(--foreground) !important; box-shadow: none !important; backdrop-filter: blur(18px); }
 #root .organizer-dashboard-shell .qpassa-workspace-header :is(.qpassa-workspace-menu-button, .qpassa-workspace-icon-button) { width: 2.65rem; height: 2.65rem; flex-basis: 2.65rem; border: 1px solid var(--border) !important; border-radius: 50% !important; background: var(--card) !important; color: var(--foreground) !important; }
 #root .organizer-dashboard-shell .qpassa-workspace-header :is(.qpassa-workspace-menu-button, .qpassa-workspace-icon-button):hover { background: var(--hover) !important; }
 #root .organizer-dashboard-shell .qpassa-workspace-current-page { margin-left: .35rem; color: var(--muted-foreground) !important; font-family: inherit; font-size: .9rem; font-weight: 650; }
@@ -723,16 +740,13 @@
   #root .organizer-dashboard-shell .qpassa-workspace-create { width: 2.6rem; min-width: 2.6rem; height: 2.6rem; justify-content: center; overflow: hidden; gap: 0; padding: 0; font-size: 0; }
   #root .organizer-dashboard-shell .qpassa-workspace-create svg { width: 1.15rem; height: 1.15rem; }
   #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav {
-    right: 50%; bottom: max(.45rem, env(safe-area-inset-bottom)); display: flex; width: min(94vw, 30rem); height: 4.25rem; align-items: center; justify-content: space-around; gap: .2rem; padding: .3rem .45rem; transform: translateX(50%); border: 1px solid rgba(255,255,255,.14); border-radius: 999px; background: rgba(22,22,22,.94); box-shadow: 0 8px 28px rgba(0,0,0,.28); backdrop-filter: blur(20px) saturate(145%);
+    right: 50%; bottom: max(.45rem, env(safe-area-inset-bottom)); display: flex; width: min(94vw, 30rem); height: 4.25rem; align-items: center; justify-content: space-around; gap: .2rem; padding: .3rem .45rem; transform: translateX(50%); border: 1px solid var(--border); border-radius: 999px; background: var(--navigation-surface); box-shadow: 0 8px 28px color-mix(in srgb, var(--foreground) 14%, transparent); backdrop-filter: blur(20px) saturate(145%);
   }
-  #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button { display: flex; min-width: 2.65rem; height: 3.45rem; flex: 1 1 0; align-items: center; justify-content: center; gap: .4rem; padding: .35rem .5rem; border: 0 !important; border-radius: 999px !important; background: transparent !important; color: rgba(255,255,255,.65) !important; }
+  #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button { display: flex; min-width: 2.65rem; height: 3.45rem; flex: 1 1 0; align-items: center; justify-content: center; gap: .4rem; padding: .35rem .5rem; border: 0 !important; border-radius: 999px !important; background: transparent !important; color: var(--muted-foreground) !important; }
   #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button > svg { width: 1.35rem; height: 1.35rem; flex: 0 0 auto; }
   #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button > span { overflow: hidden; color: inherit; font-size: .75rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-  #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button[aria-current='page'] { flex: 0 0 auto; min-width: 5.5rem; padding-inline: .95rem; background: #fff9f2 !important; color: #111 !important; }
+  #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button[aria-current='page'] { flex: 0 0 auto; min-width: 5.5rem; padding-inline: .95rem; background: var(--primary) !important; color: var(--primary-foreground) !important; }
   #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button[aria-current='page'] > svg { stroke-width: 2.2; }
-  :root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav { border-color: #d8d2c9; background: rgba(255,253,250,.94); }
-  :root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button { color: #625d56 !important; }
-  :root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-mobile-nav > button[aria-current='page'] { background: #171614 !important; color: #fff !important; }
 }
 @media (max-width: 560px) {
   #root .organizer-dashboard-shell .organizer-overview-stat { min-height: 100px; padding: .85rem; }
@@ -756,6 +770,93 @@
 #root .organizer-dashboard-shell .organizer-dashboard-main :is(.organizer-event-wizard-loading, .organizer-events-empty, .organizer-orders-empty) { border-color: var(--border) !important; border-radius: 22px !important; background: var(--card) !important; color: var(--muted-foreground) !important; }
 #root .organizer-dashboard-shell .organizer-events-create { background: var(--primary) !important; color: var(--primary-foreground) !important; }
 #root .organizer-dashboard-shell .organizer-events-create:hover { background: var(--primary-hover) !important; color: var(--primary-foreground) !important; }
+
+:root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-header .qpassa-workspace-search {
+  border: 1px solid var(--border) !important;
+  background: #fff !important;
+}
+:root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-header .qpassa-workspace-search input,
+:root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-header .qpassa-workspace-search input:focus,
+:root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-header .qpassa-workspace-search input:focus-visible {
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: #fff !important;
+  background-color: #fff !important;
+  box-shadow: none !important;
+}
+:root[data-theme='light'] #root .organizer-dashboard-shell .qpassa-workspace-header .qpassa-workspace-search:focus-within {
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+#root .organizer-dashboard-shell .qpassa-workspace-sidebar {
+  border: 1px solid var(--border) !important;
+  border-radius: 24px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .12);
+}
+#root .organizer-dashboard-shell .qpassa-workspace-org-switcher,
+#root .organizer-dashboard-shell .qpassa-workspace-org-switcher:hover {
+  border: 1px solid var(--border) !important;
+  background: var(--muted) !important;
+}
+#root .organizer-dashboard-shell .qpassa-workspace-org-avatar img { border-radius: inherit; }
+#root .organizer-dashboard-shell .qpassa-workspace-user,
+#root .organizer-dashboard-shell .qpassa-workspace-user:hover { background: transparent !important; }
+#root .organizer-dashboard-shell .qpassa-workspace-user-avatar {
+  border: 0 !important;
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+}
+#root .organizer-dashboard-shell .organizer-overview-next-event-banner { color: #fff !important; }
+#root .organizer-dashboard-shell .organizer-overview-next-event-banner::after {
+  background: linear-gradient(180deg, rgba(0, 0, 0, .34) 0%, rgba(0, 0, 0, .52) 48%, rgba(0, 0, 0, .9) 100%);
+}
+#root .organizer-dashboard-shell .organizer-overview-next-event-copy strong {
+  color: #fff !important;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, .8);
+}
+#root .organizer-dashboard-shell .organizer-overview-next-event-copy small {
+  color: rgba(255, 255, 255, .92) !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .85);
+}
+#root .organizer-dashboard-shell .organizer-overview-next-event-action {
+  border-color: #2563eb !important;
+  background: #2563eb !important;
+  color: #fff !important;
+}
+#root .organizer-dashboard-shell .organizer-overview-next-event-banner:hover .organizer-overview-next-event-action { background: #1d4ed8 !important; }
+#root .organizer-dashboard-shell .qpassa-workspace-link[aria-current='page'] {
+  background: #2563eb !important;
+  color: #fff !important;
+  border-radius: 999px !important;
+}
+#root .organizer-dashboard-shell .qpassa-workspace-link[aria-current='page'] > svg { color: #fff !important; }
+#root .organizer-dashboard-shell .organizer-settings-page .organizer-settings-save-primary,
+#root .organizer-dashboard-shell .organizer-settings-page .organizer-settings-save-primary:hover:not(:disabled) { background: #2563eb !important; color: #fff !important; }
+#root .organizer-dashboard-shell .organizer-settings-page .organizer-settings-save-primary:hover:not(:disabled) { background: #1d4ed8 !important; }
+
+#root .organizer-dashboard-shell .organizer-overview-page {
+  display: grid;
+  align-content: start;
+  gap: 1.5rem !important;
+}
+#root .organizer-dashboard-shell .organizer-overview-stat-grid { gap: 1.25rem !important; margin-top: .5rem; }
+#root .organizer-dashboard-shell .organizer-overview-feature-grid,
+#root .organizer-dashboard-shell .organizer-overview-feature-left,
+#root .organizer-dashboard-shell .organizer-overview-bottom-grid,
+#root .organizer-dashboard-shell .organizer-overview-quick-grid { gap: 1.25rem !important; }
+@media (max-width: 760px) {
+  #root .organizer-dashboard-shell .organizer-overview-page { gap: 1.25rem !important; }
+  #root .organizer-dashboard-shell .organizer-overview-stat-grid,
+  #root .organizer-dashboard-shell .organizer-overview-feature-grid,
+  #root .organizer-dashboard-shell .organizer-overview-feature-left,
+  #root .organizer-dashboard-shell .organizer-overview-bottom-grid,
+  #root .organizer-dashboard-shell .organizer-overview-quick-grid { gap: 1rem !important; }
+  #root .organizer-dashboard-shell .organizer-overview-stat-grid { margin-top: .4rem; }
+}
 #root .organizer-dashboard-shell .organizer-event-sales-label { color: var(--foreground); }
 #root .organizer-dashboard-shell .organizer-event-sales-label small { color: var(--muted-foreground) !important; }
 #root .organizer-dashboard-shell .organizer-community-mobile-card,
@@ -763,3 +864,11 @@
 #root .organizer-dashboard-shell .organizer-community-mobile-copy small,
 #root .organizer-dashboard-shell .organizer-community-follow-date,
 #root .organizer-dashboard-shell .organizer-community-results { color: var(--muted-foreground) !important; }
+#root .organizer-dashboard-shell .organizer-reservation-detail-modal { background: #1d1d1d !important; color: #fff !important; border-color: #3a3a3a !important; }
+#root .organizer-dashboard-shell .organizer-reservation-detail-modal > div:first-child { background: transparent !important; border-color: #3a3a3a !important; }
+:root[data-theme='light'] #root .organizer-dashboard-shell .organizer-reservation-detail-modal { background: #fffdfa !important; color: #171614 !important; border-color: #d8d2c9 !important; }
+:root[data-theme='light'] #root .organizer-dashboard-shell .organizer-reservation-detail-modal > div:first-child { background: transparent !important; border-color: #d8d2c9 !important; }
+#root .organizer-dashboard-shell .organizer-settings-workspace-plain { overflow: hidden; padding: 1rem !important; border: 1px solid var(--border) !important; border-radius: 1rem !important; background: var(--card) !important; box-shadow: none !important; }
+#root .organizer-dashboard-shell .organizer-settings-workspace-plain .organizer-settings-section-heading { padding: 0 0 .85rem; border: 0; background: transparent; }
+#root .organizer-dashboard-shell .organizer-settings-workspace-plain .organizer-settings-edit-grid { padding: .4rem 0 .9rem; background: transparent; }
+#root .organizer-dashboard-shell .organizer-settings-workspace-plain .organizer-settings-section-footer { padding: .75rem 0 0; border-top: 0; }

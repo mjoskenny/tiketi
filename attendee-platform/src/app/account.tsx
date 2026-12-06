@@ -9,11 +9,28 @@ import { Brand } from './brand';
 import { TicketQr } from './ticket-code';
 import qrcode from 'qrcode-generator';
 import { supabase } from '../../../src/lib/supabase';
+import { getEventStartTimestamp, hasEventEnded } from '../../../src/lib/eventTime';
+import { eventPath, organizerPath } from '../../../src/lib/share';
 
 const panel = 'account-panel rounded-[26px] border border-white/10 bg-[#1d1d1d] p-5 sm:p-7';
 const muted = 'text-sm leading-relaxed text-[#bdbdbd]';
 const money = (value: number) => new Intl.NumberFormat('fr-BI', { style: 'currency', currency: 'BIF', maximumFractionDigits: 0 }).format(value);
 const isCancelled = (order: AttendeeOrder) => ['cancelled', 'refunded'].includes(order.status);
+const sortByUpcomingEvent = <T extends { eventStartDate?: string | null; time?: string | null; endTime?: string | null; endDate?: string | null; created_at?: string }>(items: T[]) => [...items].sort((a, b) => {
+  const aStart = a.eventStartDate ? getEventStartTimestamp(a.eventStartDate, a.time) : Number.NaN;
+  const bStart = b.eventStartDate ? getEventStartTimestamp(b.eventStartDate, b.time) : Number.NaN;
+  const aHasDate = Number.isFinite(aStart);
+  const bHasDate = Number.isFinite(bStart);
+  const aUpcoming = aHasDate && !hasEventEnded(a.eventStartDate!, a.time, a.endTime, Date.now(), a.endDate);
+  const bUpcoming = bHasDate && !hasEventEnded(b.eventStartDate!, b.time, b.endTime, Date.now(), b.endDate);
+  if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+  if (aHasDate && bHasDate && aStart !== bStart) return aUpcoming ? aStart - bStart : bStart - aStart;
+  return (b.created_at ?? '').localeCompare(a.created_at ?? '');
+});
+const displayTicketStatus = (order: AttendeeOrder, ticket: AttendeeOrder['tickets'][number]) =>
+  ticket.status === 'valid' && order.eventStartDate && hasEventEnded(order.eventStartDate, order.time, order.endTime, Date.now(), order.endDate)
+    ? 'expired'
+    : ticket.status;
 
 async function downloadTicketPdf(order: AttendeeOrder, ticket: AttendeeOrder['tickets'][number]) {
   const { jsPDF } = await import('jspdf');
@@ -199,7 +216,7 @@ export function OrdersPage() {
   const { orders, orderLoading } = useAttendeeData();
   const [filter, setFilter] = useState('All');
   const [search, setSearch] = useState('');
-  const filtered = useMemo(() => orders.filter(order => (filter === 'All' || (filter === 'Cancelled' ? isCancelled(order) : !isCancelled(order))) && `${order.title} ${order.id}`.toLowerCase().includes(search.toLowerCase())), [orders, filter, search]);
+  const filtered = useMemo(() => sortByUpcomingEvent(orders.filter(order => (filter === 'All' || (filter === 'Cancelled' ? isCancelled(order) : !isCancelled(order))) && `${order.title} ${order.id}`.toLowerCase().includes(search.toLowerCase()))), [orders, filter, search]);
   if (!user) return <AccountPage title="Orders" description="Your QPassa orders."><SignInNotice /></AccountPage>;
   return <AccountPage title="Orders" description="Your orders and their current status.">
     <div className="mb-6 flex flex-wrap items-center justify-between gap-4"><label className="search-box !m-0 w-full sm:max-w-sm"><span className="sr-only">Search orders</span><input className="!text-sm" placeholder="Search event or order reference..." value={search} onChange={e => setSearch(e.target.value)} /></label><div className="flex gap-2">{['All', 'Active', 'Cancelled'].map(value => <button key={value} className={filter === value ? 'white-action' : 'secondary-action'} aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}</button>)}</div></div>
@@ -210,7 +227,8 @@ export function OrdersPage() {
 export function OrderDetailPage() {
   const { orderId } = useParams();
   const { user } = useAuth();
-  const { orders, orderLoading, refreshOrders } = useAttendeeData();
+  const attendeeData = useAttendeeData();
+  const { orders, orderLoading, refreshOrders } = attendeeData;
   const [cancellationMessage, setCancellationMessage] = useState('');
   const order = orders.find(item => item.id === orderId);
   const cancelReservation = async () => {
@@ -225,8 +243,8 @@ export function OrderDetailPage() {
   if (orderLoading) return <AccountPage title="Order details" description="Loading your order."><p role="status" className={muted}>Loading order…</p></AccountPage>;
   if (!order) return <AccountPage title="Order not found" description="This order is not available to your account." back="/orders"><Empty title="We couldn’t find that order.">Check your order list or contact QPassa support.</Empty></AccountPage>;
   return <AccountPage title="Order details" description={`Reference · ${order.id}`} back="/orders"><div className="grid items-start gap-6 lg:grid-cols-[1.15fr_.85fr]">
-    <section className={panel}><OrderImage order={order} /><div className="mt-5"><OrderStatus status={order.status} /><h2 className="mt-4 text-3xl font-bold">{order.title}</h2><p className={`${muted} mt-3`}>{order.date} · {order.time}</p><p className={`${muted} mt-1`}>{order.location}</p>{order.event_id && <NavLink className="secondary-action mt-5 w-fit" to={`/events/${order.event_id}`}>View event →</NavLink>}</div>
-      <h3 className="mt-8 text-xl font-bold">Tickets in this order</h3>{order.tickets.length ? <div className="mt-4 space-y-3">{order.tickets.map((ticket, index) => <NavLink className="flex min-h-16 items-center justify-between gap-3 rounded-2xl bg-[#303030] p-4 text-sm" key={ticket.id} to={`/tickets/${order.id}/${index + 1}`}><span><strong className="block">{ticket.tier || `Ticket ${index + 1}`}</strong><span className="mt-1 block text-[#bdbdbd]">{ticket.holder_name || 'Attendee'}</span></span><OrderStatus status={ticket.status} /></NavLink>)}</div> : <p className={`${muted} mt-3`}>No issued tickets are attached to this order.</p>}
+    <section className={panel}><OrderImage order={order} /><div className="mt-5"><OrderStatus status={order.status} /><h2 className="mt-4 text-3xl font-bold">{order.title}</h2><p className={`${muted} mt-3`}>{order.date} · {order.time}</p><p className={`${muted} mt-1`}>{order.location}</p>{order.event_id && <NavLink className="secondary-action mt-5 w-fit" to={eventPath(attendeeData.events.find(event => event.id === order.event_id) ?? { id: order.event_id, title: order.title }, attendeeData.events)}>View event →</NavLink>}</div>
+              <h3 className="mt-8 text-xl font-bold">Tickets in this order</h3>{order.tickets.length ? <div className="mt-4 space-y-3">{order.tickets.map((ticket, index) => <NavLink className="flex min-h-16 items-center justify-between gap-3 rounded-2xl bg-[#303030] p-4 text-sm" key={ticket.id} to={`/tickets/${order.id}/${index + 1}`}><span><strong className="block">{ticket.tier || `Ticket ${index + 1}`}</strong><span className="mt-1 block text-[#bdbdbd]">{ticket.holder_name || 'Attendee'}</span></span><OrderStatus status={displayTicketStatus(order, ticket)} /></NavLink>)}</div> : <p className={`${muted} mt-3`}>No issued tickets are attached to this order.</p>}
     </section><aside className={`${panel} space-y-5`}><h2 className="text-2xl font-bold">Order summary</h2><p className={muted}>Placed {new Date(order.created_at).toLocaleString()}</p><dl className="space-y-4 text-sm"><div className="flex justify-between"><dt>Subtotal</dt><dd>{money(order.subtotal)}</dd></div><div className="flex justify-between"><dt>Service fee</dt><dd>{money(order.service_fee)}</dd></div><div className="flex justify-between border-t border-white/15 pt-4 text-xl font-bold"><dt>Total</dt><dd>{money(order.total)}</dd></div></dl>{order.status === 'confirmed' && order.total === 0 && <button type="button" className="secondary-action w-full" onClick={() => void cancelReservation()}>Cancel free reservation</button>}{cancellationMessage && <p role="status" className={muted}>{cancellationMessage}</p>}<p className={muted}>For event changes or questions about this order, contact the event organiser. Free reservation cancellation is available before the event starts.</p><NavLink className="secondary-action" to="/help">Help & support</NavLink></aside>
   </div></AccountPage>;
 }
@@ -235,6 +253,7 @@ type AttendeeNotification = { id: string; type: string; title: string; body: str
 
 export function NotificationsPage() {
   const { user } = useAuth();
+  const attendeeData = useAttendeeData();
   const [rows, setRows] = useState<AttendeeNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
@@ -268,7 +287,7 @@ export function NotificationsPage() {
   return <AccountPage title="Notifications" description="Updates about your saved events and tickets.">
     <div className="mb-5 flex items-center justify-between gap-3"><p className={muted}>{rows.filter(row => !row.read_at).length} unread</p><button type="button" className="secondary-action" disabled={!rows.some(row => !row.read_at)} onClick={() => void markAllRead()}>Mark all read</button></div>
     {message && <p role="status" className={`${muted} mb-4`}>{message}</p>}
-    {loading ? <p role="status" className={muted}>Loading notifications…</p> : rows.length ? <div className="space-y-3">{rows.map(row => <article key={row.id} className={`${panel} ${row.read_at ? 'opacity-75' : ''}`}><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-[#f2a65a]">{row.type}</p><h2 className="mt-2 text-lg font-bold">{row.title}</h2><p className={`${muted} mt-2`}>{row.body}</p><p className={`${muted} mt-3`}>{new Date(row.created_at).toLocaleString()}</p><div className="mt-4 flex gap-3">{row.event_id && <NavLink className="secondary-action" to={`/events/${row.event_id}`} onClick={() => void markRead(row)}>View event</NavLink>}{!row.read_at && <button type="button" className="secondary-action" onClick={() => void markRead(row)}>Mark read</button>}</div></div>{!row.read_at && <span aria-label="Unread" className="mt-1 size-2 shrink-0 rounded-full bg-[#f2a65a]" />}</div></article>)}</div> : <Empty title="No notifications yet">Updates about your QPassa events and tickets will appear here.</Empty>}
+    {loading ? <p role="status" className={muted}>Loading notifications…</p> : rows.length ? <div className="space-y-3">{rows.map(row => { const event = attendeeData.events.find(item => item.id === row.event_id); return <article key={row.id} className={`${panel} ${row.read_at ? 'opacity-75' : ''}`}><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-[#f2a65a]">{row.type}</p><h2 className="mt-2 text-lg font-bold">{row.title}</h2><p className={`${muted} mt-2`}>{row.body}</p><p className={`${muted} mt-3`}>{new Date(row.created_at).toLocaleString()}</p><div className="mt-4 flex gap-3">{row.event_id && <NavLink className="secondary-action" to={eventPath(event ?? { id: row.event_id, title: row.title }, attendeeData.events)} onClick={() => void markRead(row)}>View event</NavLink>}{!row.read_at && <button type="button" className="secondary-action" onClick={() => void markRead(row)}>Mark read</button>}</div></div>{!row.read_at && <span aria-label="Unread" className="mt-1 size-2 shrink-0 rounded-full bg-[#f2a65a]" />}</div></article>;})}</div> : <Empty title="No notifications yet">Updates about your QPassa events and tickets will appear here.</Empty>}
   </AccountPage>;
 }
 
@@ -276,11 +295,11 @@ export function TicketsPage() {
   const { user } = useAuth();
   const { orders, orderLoading } = useAttendeeData();
   const [filter, setFilter] = useState('Active');
-  const tickets = orders.flatMap(order => order.tickets.map((ticket, index) => ({ order, ticket, index }))).filter(({ ticket }) => filter === 'All' || (filter === 'Used / cancelled' ? ['cancelled', 'used'].includes(ticket.status) : ticket.status === 'valid'));
+  const tickets = sortByUpcomingEvent(orders).flatMap(order => order.tickets.map((ticket, index) => ({ order, ticket, index, status: displayTicketStatus(order, ticket) }))).filter(({ status }) => filter === 'All' || (filter === 'Used / cancelled' ? ['cancelled', 'used'].includes(status) : filter === 'Expired' ? status === 'expired' : status === 'valid'));
   if (!user) return <AccountPage title="My tickets" description="Your issued QPassa tickets."><SignInNotice /></AccountPage>;
   return <AccountPage title="My tickets" description="Your tickets and their current entry status.">
-    <div className="mb-6 flex flex-wrap gap-2">{['Active', 'Used / cancelled', 'All'].map(value => <button className={filter === value ? 'white-action' : 'secondary-action'} key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}</button>)}</div>
-    {orderLoading ? <p role="status" className={muted}>Loading your tickets…</p> : tickets.length ? <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{tickets.map(({ order, ticket, index }) => <article key={ticket.id} className={panel}><OrderImage order={order} /><div className="mt-5"><OrderStatus status={ticket.status} /><h2 className="mt-3 text-2xl font-bold">{order.title}</h2><p className={`${muted} mt-2`}>{order.date} · {order.time}</p><p className={`${muted} mt-2`}>{ticket.tier || 'Ticket'} · {ticket.holder_name || 'Attendee'}</p><NavLink className="white-action mt-5" to={`/tickets/${order.id}/${index + 1}`}>View ticket →</NavLink></div></article>)}</div> : <Empty title="No tickets to show.">Tickets issued for your orders will appear here.</Empty>}
+    <div className="mb-6 flex flex-wrap gap-2">{['Active', 'Expired', 'Used / cancelled', 'All'].map(value => <button className={filter === value ? 'white-action' : 'secondary-action'} key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}</button>)}</div>
+    {orderLoading ? <p role="status" className={muted}>Loading your tickets…</p> : tickets.length ? <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{tickets.map(({ order, ticket, index, status }) => <article key={ticket.id} className={panel}><OrderImage order={order} /><div className="mt-5"><OrderStatus status={status} /><h2 className="mt-3 text-2xl font-bold">{order.title}</h2><p className={`${muted} mt-2`}>{order.date} · {order.time}</p><p className={`${muted} mt-2`}>{ticket.tier || 'Ticket'} · {ticket.holder_name || 'Attendee'}</p><NavLink className="white-action mt-5" to={`/tickets/${order.id}/${index + 1}`}>View ticket →</NavLink></div></article>)}</div> : <Empty title="No tickets to show.">Tickets issued for your orders will appear here.</Empty>}
   </AccountPage>;
 }
 
@@ -294,11 +313,12 @@ export function TicketPage() {
   if (!user) return <AccountPage title="Your ticket" description="Your QPassa ticket."><SignInNotice /></AccountPage>;
   if (orderLoading) return <AccountPage title="Your ticket" description="Loading your ticket."><p role="status" className={muted}>Loading ticket…</p></AccountPage>;
   if (!order || !ticket) return <AccountPage title="Ticket not found" description="This ticket is not available to your account." back="/tickets"><Empty title="Looking for your ticket?">Open My Tickets to see the tickets attached to your orders.</Empty></AccountPage>;
+  const ticketStatus = displayTicketStatus(order, ticket);
   return <AccountPage title="Your ticket" description="Your QPassa admission ticket." back="/tickets"><div className="mx-auto grid max-w-5xl items-start gap-8 md:grid-cols-[1.15fr_.85fr]">
-    <article className={`admission-ticket ${ticket.status !== 'valid' ? 'cancelled' : ''}`} aria-label={`Ticket for ${order.title}`}><div className="ticket-artwork">{order.image && <img alt="" src={order.image} />}<div className="ticket-artwork-shade" /><div className="ticket-brandline"><Brand /><span className="ticket-status-tag">{ticket.status.toUpperCase()}</span></div><div className="ticket-event-title"><h2>{order.title}</h2><span><AppIcon name="location" size={16} />{order.location}</span></div></div>
-      <div className="ticket-main-info"><div className="ticket-admission-row"><span className="ticket-tier">{ticket.tier || 'Admission'}</span><span>{ticket.status.toUpperCase()}</span></div><div className="ticket-date-row"><AppIcon name="calendar" size={23} /><div><strong>{order.date}</strong><span>{order.time} · Local event time</span></div></div><dl className="ticket-attendee-grid"><div><dt>ISSUED TO</dt><dd>{ticket.holder_name || 'Attendee'}</dd></div><div><dt>TICKET REFERENCE</dt><dd>{ticket.id.slice(0, 12).toUpperCase()}</dd></div></dl></div>
+    <article className={`admission-ticket ${ticketStatus !== 'valid' ? 'cancelled' : ''}`} aria-label={`Ticket for ${order.title}`}><div className="ticket-artwork">{order.image && <img alt="" src={order.image} />}<div className="ticket-artwork-shade" /><div className="ticket-brandline"><Brand /><span className="ticket-status-tag">{ticketStatus.toUpperCase()}</span></div><div className="ticket-event-title"><h2>{order.title}</h2><span><AppIcon name="location" size={16} />{order.location}</span></div></div>
+      <div className="ticket-main-info"><div className="ticket-admission-row"><span className="ticket-tier">{ticket.tier || 'Admission'}</span><span>{ticketStatus.toUpperCase()}</span></div><div className="ticket-date-row"><AppIcon name="calendar" size={23} /><div><strong>{order.date}</strong><span>{order.time} · Local event time</span></div></div><dl className="ticket-attendee-grid"><div><dt>ISSUED TO</dt><dd>{ticket.holder_name || 'Attendee'}</dd></div><div><dt>TICKET REFERENCE</dt><dd>{ticket.id.slice(0, 12).toUpperCase()}</dd></div></dl></div>
       <div className="ticket-perforation" aria-hidden="true"><span /><i /><span /></div><div className="ticket-stub"><div className="flex items-center justify-between gap-4"><span className="text-sm font-bold">QPASSA TICKET</span><AppIcon name="ticket" size={22} /></div><TicketQr value={ticket.qr_code} /><p className="ticket-reference">{ticket.id}</p><p className="ticket-stub-note">Ticket status is verified by QPassa.</p></div>
-    </article><aside className={`${panel} space-y-4`}><h2 className="text-xl font-bold">Ticket details</h2><p className={muted}>Order {order.id}</p><OrderStatus status={ticket.status} /><button type="button" className="white-action w-full" onClick={() => void downloadTicketPdf(order, ticket)}>Download ticket PDF</button><NavLink className="secondary-action" to={`/orders/${order.id}`}>View order details →</NavLink><NavLink className="secondary-action" to="/help">Ticket help</NavLink></aside>
+    </article><aside className={`${panel} space-y-4`}><h2 className="text-xl font-bold">Ticket details</h2><p className={muted}>Order {order.id}</p><OrderStatus status={ticketStatus} /><button type="button" className="white-action w-full" onClick={() => void downloadTicketPdf(order, ticket)}>Download ticket PDF</button><NavLink className="secondary-action" to={`/orders/${order.id}`}>View order details →</NavLink><NavLink className="secondary-action" to="/help">Ticket help</NavLink></aside>
   </div></AccountPage>;
 }
 
@@ -307,8 +327,16 @@ export function SavedPage() {
   const { user } = useAuth();
   const data = useAttendeeData();
   if (!user) return <AccountPage title="Saved events" description="Events saved to your QPassa account."><SignInNotice /></AccountPage>;
-  const selected = data.events.filter(event => data.favoriteEventIds.includes(event.id));
-  return <AccountPage title="Saved events" description="Your saved events, synced with your QPassa account.">{selected.length ? <div className="events-grid">{selected.map(event => <EventCard key={event.id} event={event} favorite onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(`/events/${event.id}`)} />)}</div> : <Empty title="No saved events yet.">Save an event to keep it here for later.</Empty>}</AccountPage>;
+  const selected = [...data.events.filter(event => data.favoriteEventIds.includes(event.id))].sort((a, b) => {
+    const aStart = getEventStartTimestamp(a.date, a.time);
+    const bStart = getEventStartTimestamp(b.date, b.time);
+    const aUpcoming = Number.isFinite(aStart) && !hasEventEnded(a.date, a.time, a.endTime, Date.now(), a.endDate);
+    const bUpcoming = Number.isFinite(bStart) && !hasEventEnded(b.date, b.time, b.endTime, Date.now(), b.endDate);
+    if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+    if (aStart !== bStart) return aUpcoming ? aStart - bStart : bStart - aStart;
+    return a.title.localeCompare(b.title);
+  });
+  return <AccountPage title="Saved events" description="Your saved events, synced with your QPassa account.">{selected.length ? <div className="events-grid">{selected.map(event => <EventCard key={event.id} event={event} favorite onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(eventPath(event, data.events))} />)}</div> : <Empty title="No saved events yet.">Save an event to keep it here for later.</Empty>}</AccountPage>;
 }
 
 type HelpQuestion = { question: string; paragraphs?: string[]; bullets?: string[]; steps?: string[]; afterSteps?: string[] };
@@ -371,11 +399,11 @@ const helpSections: { title: string; questions: HelpQuestion[] }[] = [
   { title: 'Privacy and Personal Information', questions: [
     { question: 'What information does QPassa collect?', paragraphs: ['Depending on your use of the platform, information may include account details, saved events, organizer follows, reservation information, ticket details and technical preferences.'] },
     { question: 'Does QPassa share my information?', paragraphs: ['Relevant reservation information may be shared with the organizer of the event you reserve. QPassa also uses technology providers to operate the platform and restricts access according to operational responsibilities.'] },
-    { question: 'How can I request access to my information?', paragraphs: ['Contact the QPassa privacy team at [Official privacy email].'] },
-    { question: 'How can I report a privacy concern?', paragraphs: ['Send your concern to [Official privacy email] with a description of the issue. Do not include passwords or authentication codes.'] },
+    { question: 'How can I request access to my information?', paragraphs: ['Email support@qpassa.com with the details of your privacy request.'] },
+    { question: 'How can I report a privacy concern?', paragraphs: ['Email support@qpassa.com with a description of the concern. Do not include passwords or authentication codes.'] },
   ] },
   { title: 'Contact and Support', questions: [
-    { question: 'How can I contact QPassa?', bullets: ['Support email: [Official support email]', 'Telephone/WhatsApp: [Official support number]', 'Website: [Official website]'] },
+    { question: 'How can I contact QPassa?', paragraphs: ['Email support@qpassa.com or visit https://qpassa.events. For event-specific questions, you can also contact the organizer listed on the event page.'] },
     { question: 'What should I include when contacting support?', paragraphs: ['Please provide:'], bullets: ['Your full name.', 'Your registered email address.', 'The event name, if relevant.', 'Your ticket or reservation reference, if applicable.', 'A description of the problem.', 'Never send your password or authentication codes.'] },
   ] },
 ];
@@ -479,9 +507,10 @@ export function AboutPage() {
 export function OrganizerPage() {
   const { organizerName } = useParams();
   const data = useAttendeeData();
-  const organizer = data.organizers.find(item => item.name.toLowerCase() === decodeURIComponent(organizerName || '').toLowerCase());
+  const organizerKey = organizerName || '';
+  const organizer = data.organizers.find(item => item.id === organizerKey || organizerPath(item, data.organizers).split('/').pop() === organizerKey || item.name.toLowerCase() === organizerKey.toLowerCase());
   if (!organizer) return <AccountPage title="Organiser not found" description="This organiser is not currently listed." back="/organizers"><NavLink className="white-action w-fit" to="/organizers">Browse organisers</NavLink></AccountPage>;
   const following = data.followedOrganizerIds.includes(organizer.id);
   const upcoming = data.events.filter(event => event.organizerId === organizer.id);
-  return <AccountPage title="Organiser" description="Events and information from this organiser." back="/organizers"><section className={`${panel} flex flex-wrap items-center justify-between gap-6`}><div className="min-w-0"><p className="profile-eyebrow">QPASSA ORGANISER</p><h2 className="text-2xl font-bold sm:text-3xl">{organizer.name}</h2><p className={`${muted} mt-2`}>{organizer.city || ''} · {organizer.events}</p></div><button className={following ? 'secondary-action' : 'white-action'} aria-pressed={following} onClick={() => { void data.toggleFollow(organizer.id); }}>{following ? 'Following' : 'Follow organiser'}</button></section>{organizer.description && <p className={`${muted} mt-5`}>{organizer.description}</p>}<h2 className="mt-8 text-2xl font-bold">Published events</h2>{upcoming.length ? <div className="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-3">{upcoming.map(event => <article className={panel} key={event.id}><h3 className="text-2xl font-bold">{event.title}</h3><p className={`${muted} mt-3`}>{event.date} · {event.time}</p><p className={`${muted} mt-1`}>{event.location}</p><NavLink className="white-action mt-5" to={`/events/${event.id}`}>Explore event →</NavLink></article>)}</div> : <div className="mt-5"><Empty title="No published events.">This organiser has no events available right now.</Empty></div>}</AccountPage>;
+  return <AccountPage title="Organiser" description="Events and information from this organiser." back="/organizers"><section className={`${panel} organizer-profile-hero flex flex-wrap items-center justify-between gap-6`}><div className="organizer-profile-identity"><span className={`avatar organizer-avatar organizer-profile-avatar ${organizer.logo ? 'has-image' : 'is-placeholder'}`} role="img" aria-label={`${organizer.name} logo`} style={{ backgroundColor: organizer.color }}>{organizer.logo ? <img src={organizer.logo} alt="" /> : <span aria-hidden="true">{organizer.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('') || 'Q'}</span>}</span><div className="min-w-0"><p className="profile-eyebrow">QPASSA ORGANISER</p><h2 className="text-2xl font-bold sm:text-3xl">{organizer.name}</h2><p className={`${muted} mt-2`}>{organizer.city || ''} · {organizer.events}</p></div></div><button className={following ? 'secondary-action' : 'white-action'} aria-pressed={following} onClick={() => { void data.toggleFollow(organizer.id); }}>{following ? 'Following' : 'Follow organiser'}</button></section>{organizer.description && <p className={`${muted} mt-5`}>{organizer.description}</p>}<h2 className="mt-8 text-2xl font-bold">Published events</h2>{upcoming.length ? <div className="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-3">{upcoming.map(event => <article className={panel} key={event.id}><h3 className="text-2xl font-bold">{event.title}</h3><p className={`${muted} mt-3`}>{event.date} · {event.time}</p><p className={`${muted} mt-1`}>{event.location}</p><NavLink className="white-action mt-5" to={eventPath(event, data.events)}>Explore event →</NavLink></article>)}</div> : <div className="mt-5"><Empty title="No published events.">This organiser has no events available right now.</Empty></div>}</AccountPage>;
 }

@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { ArrowLeftIcon, CalendarIcon, ClockIcon, DollarSignIcon, DownloadIcon, EditIcon, MapPinIcon, QrCodeIcon, SearchIcon, TicketIcon, TrendingUpIcon, UsersIcon } from '../components/Icon'
 import { formatPrice } from '../data/events'
 import type { Event, Order, Ticket } from '../lib/types'
 import { supabase } from '../lib/supabase'
 import { sendOrderTicketEmails } from '../lib/ticketEmail'
-import CheckInPanel from './CheckInPage'
 import { currentLocale, formatLocaleDate } from '../lib/locale'
 import { RichTextContent } from '../components/RichTextEditor'
 import i18n from '../lib/i18n'
 import { FEATURES } from '../lib/features'
+
+const CheckInPanel = lazy(() => import('./CheckInPage'))
 
 type Props = {
   event: Event | null
@@ -275,7 +276,7 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
         <button type="button" onClick={exportCustomers} disabled={!filteredCustomers.length} className="organizer-orders-export inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"><DownloadIcon size={14} /> {i18n.t('Export CSV')}</button>
       </div>
       <div className="flex flex-col gap-3 p-4 sm:flex-row">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border px-3" style={{ borderColor: 'var(--border)', background: 'rgba(255,255,255,.025)' }}><SearchIcon size={15} /><input value={customerSearch} onChange={input => setCustomerSearch(input.target.value)} placeholder={FEATURES.mvpLaunch ? 'Search attendee name, email, or phone' : i18n.t('Search name, email, or phone')} className="min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none" /></label>
+        <label className="organizer-event-audience-search flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3"><SearchIcon size={15} /><input value={customerSearch} onChange={input => setCustomerSearch(input.target.value)} placeholder={FEATURES.mvpLaunch ? 'Search attendee name, email, or phone' : i18n.t('Search name, email, or phone')} className="min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none" /></label>
         <select value={customerStatus} onChange={input => setCustomerStatus(input.target.value)} aria-label={FEATURES.mvpLaunch ? 'Filter attendees by ticket status' : i18n.t('Filter customers by ticket status')} className="rounded-xl border px-3 py-2.5 text-xs" style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}><option value="all">{i18n.t('All ticket status')}</option><option value="valid">{i18n.t('Valid')}</option><option value="scanned">{i18n.t('Scanned')}</option><option value="cancelled">{i18n.t('Cancelled')}</option></select>
       </div>
       <div className="overflow-x-auto">
@@ -347,7 +348,7 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
           <div className="mb-4"><p className="text-[10px] font-black uppercase tracking-[.2em]" style={{ color: 'var(--primary)' }}>{i18n.t('Location')}</p><h2 className="mt-1 text-lg font-bold">{i18n.t('Venue')}</h2></div>
           <div className="mb-4 flex items-start gap-3"><MapPinIcon size={17} /><div><p className="text-sm font-semibold">{event.venue}</p><p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{event.city}</p></div></div>
           <div className="overflow-hidden rounded-xl border" style={{ borderColor: 'var(--border)' }}><iframe title={`${event.venue} location map`} src={`https://www.google.com/maps?q=${encodeURIComponent(mapQuery)}&output=embed`} className="h-56 w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" /></div>
-          <a href={mapUrl} target="_blank" rel="noreferrer" className="mt-3 inline-block text-xs font-bold" style={{ color: 'var(--primary)' }}>{i18n.t('Open in Google Maps ↗')}</a>
+          <a href={mapUrl} target="_blank" rel="noreferrer" className="organizer-event-map-link mt-3 inline-block text-xs font-bold" style={{ color: 'var(--primary)', background: 'transparent' }}>{i18n.t('Open in Google Maps ↗')}</a>
         </section>
 
         <section className="organizer-event-view-panel organizer-event-view-policies rounded-2xl border p-5 sm:p-6" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
@@ -364,6 +365,6 @@ export default function OrganizerEventViewPage({ event, orders, netRevenueByOrde
       </div>
     </div>
   </div>
-  {checkInOpen && <CheckInPanel eventId={event.id} eventTitle={event.title} canViewTicketRows={canViewTicketRows} onTicketsChanged={onTicketsChanged} onClose={() => setCheckInOpen(false)} />}
+  {checkInOpen && <Suspense fallback={null}><CheckInPanel eventId={event.id} eventTitle={event.title} canViewTicketRows={canViewTicketRows} onTicketsChanged={onTicketsChanged} onClose={() => setCheckInOpen(false)} /></Suspense>}
   </>
 }

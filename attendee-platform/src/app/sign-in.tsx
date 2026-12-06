@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router';
 import { signInWithEmailPassword, signInWithGoogle, signUpWithEmailPassword, supabase } from '../../../src/lib/supabase';
 import { Modal } from './attendee';
 import { Brand } from './brand';
@@ -15,7 +14,7 @@ export function SignInModal({ onClose, intent = 'signin', audience = 'attendee',
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,8 +23,6 @@ export function SignInModal({ onClose, intent = 'signin', audience = 'attendee',
 
   async function continueWithGoogle() {
     setError('');
-    if (!ageConfirmed) { setError('Confirm that you are at least 18 to continue.'); return; }
-    try { sessionStorage.setItem('qpassa-age-attestation', new Date().toISOString()); } catch { /* Keep the declaration for this session. */ }
     setLoading(true);
     try {
       const returnTo = `${window.location.pathname}${window.location.search}`;
@@ -55,9 +52,9 @@ export function SignInModal({ onClose, intent = 'signin', audience = 'attendee',
         setMessage('Your password has been updated.');
         window.setTimeout(onClose, 900);
       } else if (mode === 'signup') {
-        if (!ageConfirmed) throw new Error('Confirm that you are at least 18 to create an account.');
+        if (!termsAccepted) throw new Error('Please confirm that you have read and agree to the Terms and Privacy Notice.');
         const emailRedirectPath = audience === 'organizer' ? '/dashboard' : '/';
-        const { session } = await signUpWithEmailPassword(email, password, name, `${window.location.origin}${emailRedirectPath}`, ageConfirmed);
+        const { session } = await signUpWithEmailPassword(email, password, name, `${window.location.origin}${emailRedirectPath}`);
         if (session) audience === 'organizer' ? window.location.assign('/dashboard') : onClose();
         else setMessage(`We sent an account confirmation link to ${email}.`);
       } else {
@@ -77,14 +74,13 @@ export function SignInModal({ onClose, intent = 'signin', audience = 'attendee',
     setStage('email');
     setError('');
     setMessage('');
-    setAgeConfirmed(false);
+    setTermsAccepted(false);
   }
 
-  return <Modal id="gather-sign-in" title="QPASSA · YOUR NEXT GOOD TIME" headerContent={<Brand />} onClose={onClose} className="sign-in-modal">
+  return <Modal id="gather-sign-in" title={audience === 'organizer' ? 'QPASSA · ORGANIZER ACCESS' : 'QPASSA · YOUR NEXT GOOD TIME'} headerContent={<Brand />} onClose={onClose} className={`sign-in-modal ${audience === 'organizer' ? 'organizer-sign-in-modal' : ''}`}>
     <div className="sign-in-content pb-2 pt-5">
-      {stage === 'start' && <label className="mb-4 flex items-start gap-3 rounded-xl border border-white/10 p-3 text-left text-sm leading-relaxed text-[#d0d0d0]"><input className="mt-1" type="checkbox" checked={ageConfirmed} onChange={event => setAgeConfirmed(event.target.checked)} /><span>I confirm that I am at least 18 years old. This is required to create a QPassa account.</span></label>}
       <h2 ref={heading} tabIndex={-1} className="text-3xl font-bold tracking-tight">{mode === 'signup' ? 'Your next good time starts here.' : mode === 'recover' ? 'Reset your password.' : mode === 'reset' ? 'Choose a new password.' : 'Good to have you here.'}</h2>
-      <p className="mt-3 text-base leading-relaxed text-[#c6c6c6]">Your tickets, favorite events, and next gathering—all in one place.</p>
+      <p className="mt-3 text-base leading-relaxed text-[#c6c6c6]">{audience === 'organizer' ? 'Your events, tickets, and guests—all together in one place.' : 'Your tickets, favorite events, and next gathering—all in one place.'}</p>
       {error && <p role="alert" className="mt-5 rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-200">{error}</p>}
       {message && <p role="status" className="mt-5 rounded-xl border border-green-400/20 bg-green-400/10 p-3 text-sm text-green-200">{message}</p>}
       {stage === 'start' && <div className="mt-6 space-y-3">
@@ -95,7 +91,7 @@ export function SignInModal({ onClose, intent = 'signin', audience = 'attendee',
       </div>}
       {stage === 'email' && <form className="mt-6 space-y-4" onSubmit={event => void submitCredentials(event)}>
         {mode === 'signup' && <label className="attendee-field"><span>Full name</span><input required minLength={2} maxLength={60} autoComplete="name" placeholder="Alex Example" value={name} onChange={event => setName(event.target.value)} /></label>}
-        {mode === 'signup' && <label className="flex items-start gap-3 rounded-xl border border-white/10 p-3 text-sm leading-relaxed text-[#d0d0d0]"><input className="mt-1" type="checkbox" required checked={ageConfirmed} onChange={event => setAgeConfirmed(event.target.checked)} /><span>I confirm that I am at least 18 years old and agree to the QPassa Terms and Privacy Notice.</span></label>}
+        {mode === 'signup' && <label className="flex items-start gap-3 rounded-xl border border-white/10 p-3 text-sm leading-relaxed text-[#d0d0d0]"><input className="mt-1" type="checkbox" required checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} /><span>I have read and agree to the QPassa Terms and Privacy Notice.</span></label>}
         {mode !== 'reset' && <label className="attendee-field"><span>Email address</span><input required type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={event => setEmail(event.target.value)} /></label>}
         {mode !== 'recover' && <label className="attendee-field"><span>{mode === 'reset' ? 'New password' : 'Password'}</span><input required type="password" autoComplete={mode === 'signup' || mode === 'reset' ? 'new-password' : 'current-password'} minLength={mode === 'signup' || mode === 'reset' ? 8 : undefined} value={password} onChange={event => setPassword(event.target.value)} /></label>}
         {mode === 'reset' && <label className="attendee-field"><span>Confirm new password</span><input required type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} /></label>}
@@ -104,7 +100,7 @@ export function SignInModal({ onClose, intent = 'signin', audience = 'attendee',
         <button className="secondary-action w-full" type="button" onClick={() => { setStage('start'); setError(''); setMessage(''); }}>Back to sign-in options</button>
       </form>}
       <p className="mt-6 text-center text-sm leading-relaxed text-[#bdbdbd]">{mode === 'recover' || mode === 'reset' ? 'Remember your password?' : mode === 'signup' ? 'Already have an account?' : 'New to QPassa?'}{' '}<button type="button" className="underline underline-offset-4" onClick={() => mode === 'recover' || mode === 'reset' ? changeMode('signin') : changeMode(mode === 'signup' ? 'signin' : 'signup')}>{mode === 'recover' || mode === 'reset' ? 'Sign in' : mode === 'signup' ? 'Sign in' : 'Create an account'}</button></p>
-      <p className="mt-4 text-center text-sm leading-relaxed text-[#bdbdbd]">Read our <NavLink className="underline underline-offset-4" to="/terms" onClick={onClose}>Terms</NavLink> and <NavLink className="underline underline-offset-4" to="/privacy" onClick={onClose}>Privacy notice</NavLink>.</p>
+      <p className="mt-4 text-center text-sm leading-relaxed text-[#bdbdbd]">By continuing, you confirm that you have read and agree to our <a className="underline underline-offset-4" href="/terms" onClick={onClose}>Terms</a> and <a className="underline underline-offset-4" href="/privacy" onClick={onClose}>Privacy Notice</a>.</p>
     </div>
   </Modal>;
 }

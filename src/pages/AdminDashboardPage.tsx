@@ -410,7 +410,6 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
   const [monthlyRevenue, setMonthlyRevenue] = useState<number[]>(cachedDashboardSnapshot?.monthlyRevenue ?? Array(12).fill(0))
   const [topOrganizers, setTopOrganizers] = useState<Array<{ name: string; sales: string; share: string }>>(cachedDashboardSnapshot?.topOrganizers ?? [])
   const [recentOrders, setRecentOrders] = useState<Array<{ customer: string; event: string; value: string; status: string }>>([])
-  const [recentPayouts, setRecentPayouts] = useState<Array<{ organizer: string; amount: string; status: string; method: string }>>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [dateRange, setDateRange] = useState<AdminDateRange>('year')
   const [sortMode, setSortMode] = useState<'recent' | 'name' | 'value'>('recent')
@@ -1111,12 +1110,6 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
           value: formatMoneyShort(order.total ?? 0),
           status: order.status ?? 'pending',
         })))
-        setRecentPayouts(payoutRowsData.slice(0, 4).map(withdrawal => ({
-          organizer: withdrawal.organizer,
-          amount: withdrawal.expected,
-          status: withdrawal.status,
-          method: withdrawal.method,
-        })))
         setUserRows(userRowsData)
         setOrganizerRows(organizerRowsData)
         setVerificationRequests(verificationRequestsData)
@@ -1620,13 +1613,6 @@ export default function AdminDashboardPage({ navigate }: { navigate: (page: stri
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <TableCard
-          title="Recent payouts"
-          subtitle="Operations"
-          columns={['Organizer', 'Amount', 'Status', 'Method']}
-          rows={recentPayouts.length ? recentPayouts.map(item => [item.organizer, item.amount, <StatusBadge label={item.status} />, item.method]) : [['No payout data yet', 'BIF 0', <StatusBadge label="pending" />, '—']]}
-        />
-
         <TableCard
           title="Recent orders"
           subtitle="Transactions"
