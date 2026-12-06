@@ -23,6 +23,7 @@ export type AttendeeEvent = {
   organizerId: string;
   title: string;
   category: string;
+  tags?: string[];
   date: string;
   startDate: string;
   endDate?: string | null;
@@ -31,11 +32,13 @@ export type AttendeeEvent = {
   time: string;
   endTime?: string | null;
   location: string;
+  address?: string | null;
   venueLatitude?: number | null;
   venueLongitude?: number | null;
   organizer: string;
   organizerLogo?: string | null;
   price: number;
+  maxReservationsPerUser: number;
   attending: string;
   imagePosition: string;
   tint: string;
@@ -78,7 +81,10 @@ export type AttendeeOrder = {
   created_at: string;
   title: string;
   date: string;
+  eventStartDate: string;
+  endDate: string | null;
   time: string;
+  endTime: string | null;
   location: string;
   image?: string;
   quantity: number;
@@ -129,7 +135,7 @@ export function AttendeeDataProvider({ children }: { children: ReactNode }) {
     setError('');
     const { data, error: queryError } = await supabase
       .from('events')
-      .select('id, organizer_id, title, category, date, end_date, time, end_time, venue, city, venue_latitude, venue_longitude, cover_image, description, refund_policy, entry_policy, terms_and_conditions, status, max_reservations_per_user, organizers(id, name, description, logo_url, city), ticket_tiers(id, name, price, quantity, sold, group_size, expires_at, description, ticket_type, consumable_amount, extra_info)')
+      .select('id, organizer_id, title, category, date, end_date, time, end_time, venue, city, venue_latitude, venue_longitude, cover_image, tags, description, refund_policy, entry_policy, terms_and_conditions, status, max_reservations_per_user, organizers(id, name, description, logo_url, city), ticket_tiers(id, name, price, quantity, sold, group_size, expires_at, description, ticket_type, consumable_amount, extra_info)')
       .eq('status', 'published')
       .is('deleted_at', null)
       .order('date', { ascending: true });
@@ -150,11 +156,13 @@ export function AttendeeDataProvider({ children }: { children: ReactNode }) {
         organizerId: row.organizer_id,
         title: row.title,
         category: row.category,
+        tags: Array.isArray(row.tags) ? row.tags.filter((tag: unknown): tag is string => typeof tag === 'string') : [],
         ...attendeeDate(row.date),
         endDate: row.end_date ?? null,
         time: String(row.time ?? '').slice(0, 5),
         endTime: row.end_time ? String(row.end_time).slice(0, 5) : null,
         location: row.venue || 'Venue to be announced',
+        address: row.city || null,
         venueLatitude: row.venue_latitude == null ? null : Number(row.venue_latitude),
         venueLongitude: row.venue_longitude == null ? null : Number(row.venue_longitude),
         organizer: organizer?.name ?? 'Event organizer',
@@ -211,7 +219,7 @@ export function AttendeeDataProvider({ children }: { children: ReactNode }) {
     if (!user?.id) { setOrders([]); setOrderLoading(false); return; }
     setOrderLoading(true);
     const { data, error: orderError } = await supabase.from('orders')
-      .select('id, event_id, status, subtotal, service_fee, total, payment_method, created_at, events(title, date, time, venue, city, cover_image), order_items(quantity, ticket_tier_id, ticket_tiers(name)), tickets(id, qr_code, status, holder_name, holder_email, created_at, ticket_tiers(name))')
+      .select('id, event_id, status, subtotal, service_fee, total, payment_method, created_at, events(title, date, end_date, time, end_time, venue, city, cover_image), order_items(quantity, ticket_tier_id, ticket_tiers(name)), tickets(id, qr_code, status, holder_name, holder_email, created_at, ticket_tiers(name))')
       .eq('customer_id', user.id)
       .order('created_at', { ascending: false });
     if (orderError) setError('Your orders could not be loaded from QPassa.');
@@ -240,7 +248,10 @@ export function AttendeeDataProvider({ children }: { children: ReactNode }) {
         created_at: row.created_at,
         title: event?.title ?? 'Event',
         date: event?.date ? attendeeDate(event.date).date : '',
+        eventStartDate: event?.date ?? '',
+        endDate: event?.end_date ?? null,
         time: String(event?.time ?? '').slice(0, 5),
+        endTime: event?.end_time ? String(event.end_time).slice(0, 5) : null,
         location: event?.venue || 'Venue to be announced',
         image: event?.cover_image || undefined,
         quantity: items.reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0),

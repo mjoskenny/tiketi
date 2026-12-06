@@ -14,6 +14,7 @@ import { supabase } from '../../../src/lib/supabase';
 import { sendOrderTicketEmails } from '../../../src/lib/ticketEmail';
 import ShareDialog from '../../../src/components/ShareDialog';
 import { EVENT_CATEGORIES } from '../../../src/lib/eventCategories';
+import { organizerPath } from '../../../src/lib/share';
 import { Share2 } from 'lucide-react';
 
 type IconName =
@@ -38,6 +39,14 @@ type IconName =
   | 'ticket';
 
 export type EventItem = AttendeeEvent;
+
+function eventSlug(title: string) {
+  return title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'event';
+}
+
+function eventPath(event: AttendeeEvent) {
+  return `/events/${eventSlug(event.title)}`;
+}
 
 function getEventCategories(events: AttendeeEvent[]) {
   const definedCategories = new Set<string>(EVENT_CATEGORIES);
@@ -210,24 +219,26 @@ function OrganizerAvatar({ color, image, name }: { color: string; image?: string
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [image]);
   const initials = name?.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('') || 'Q';
+  const hasImage = Boolean(image && !imageFailed);
   return (
-    <div className="avatar organizer-avatar" role={name ? 'img' : undefined} aria-label={name ? `${name} logo` : undefined} style={{ backgroundColor: color }}>
-      {image && !imageFailed ? <img src={image} alt="" onError={() => setImageFailed(true)} /> : <span aria-hidden="true">{initials}</span>}
+    <div className={`avatar organizer-avatar ${hasImage ? 'has-image' : 'is-placeholder'}`} role={name ? 'img' : undefined} aria-label={name ? `${name} logo` : undefined} style={{ backgroundColor: color }}>
+      {hasImage ? <img src={image!} alt="" onError={() => setImageFailed(true)} /> : <span aria-hidden="true">{initials}</span>}
     </div>
   );
 }
 
-function OrganizerCard({ organizer, following, onToggle, linkName = false, className = '' }: {
+function OrganizerCard({ organizer, following, onToggle, linkName = false, className = '', organizers = [] }: {
   organizer: AttendeeOrganizer;
   following: boolean;
   onToggle: () => void;
   linkName?: boolean;
   className?: string;
+  organizers?: AttendeeOrganizer[];
 }) {
   return <article className={`organizer-mini${className ? ` ${className}` : ''}`}>
     <OrganizerAvatar color={organizer.color} image={organizer.logo} name={organizer.name} />
     <div className="organizer-mini-copy">
-      <strong>{linkName ? <NavLink to={`/organizers/${encodeURIComponent(organizer.name)}`}>{organizer.name}</NavLink> : organizer.name}</strong>
+      <strong>{linkName ? <NavLink to={organizerPath(organizer, organizers)}>{organizer.name}</NavLink> : organizer.name}</strong>
       <span>{organizer.events}</span>
     </div>
     <button className={following ? 'following' : ''} aria-pressed={following} onClick={onToggle}>
@@ -269,7 +280,7 @@ export function EventCard({ event, favorite, onFavorite, onOpen, variant = 'grid
   const past = isPastEvent(event);
   if (variant === 'list') return <article className={`event-list-card${past ? ' is-past-event' : ''}`}>
     <div className="event-list-artwork"><EventImage event={event} /></div>
-    <NavLink className="event-card-link-overlay" to={`/events/${event.id}`} aria-label={`View ${event.title}`} />
+    <NavLink className="event-card-link-overlay" to={eventPath(event)} aria-label={`View ${event.title}`} />
     <div className="event-list-info">{past && <span className="event-past-badge">Past</span>}<h3>{event.title}</h3><p>{event.date} · {event.time}</p><p className="event-list-location"><Icon name="location" size={16} />{event.location}</p><p className="event-list-organizer">By {event.organizer}</p></div>
     <div className="event-list-actions"><div className="event-list-price"><strong>{eventPrice(event)}</strong></div><button className="ticket-button" aria-label={`Get tickets for ${event.title}`} disabled={past} onClick={onOpen}>Get tickets</button></div>
   </article>;
@@ -277,7 +288,7 @@ export function EventCard({ event, favorite, onFavorite, onOpen, variant = 'grid
     <EventImage event={event} /><div className="event-shade" />
     <div className="date-badge"><strong>{event.day}</strong><span>{event.month}</span></div>
     {past && <span className="event-past-badge event-card-past-badge">Past</span>}
-    <NavLink className="event-card-link-overlay" to={`/events/${event.id}`} aria-label={`View ${event.title}`} />
+    <NavLink className="event-card-link-overlay" to={eventPath(event)} aria-label={`View ${event.title}`} />
     <button className={favorite ? 'heart-button liked' : 'heart-button'} aria-label={`${favorite ? 'Unsave' : 'Save'} ${event.title}`} aria-pressed={favorite} onClick={onFavorite}><Icon name="heart" size={18} /></button>
     <div className="event-copy"><span>{event.date} · {event.time}</span><h3>{event.title}</h3><p><Icon name="location" size={14} />{event.location}</p></div>
     <div className="event-bottom-bar"><div><Icon name="ticket" size={18} /><span><small>FROM</small><strong>{eventPrice(event)}</strong></span></div><button className="ticket-button" aria-label={`Get tickets for ${event.title}`} disabled={past} onClick={onOpen}>Get tickets</button></div>
@@ -455,43 +466,45 @@ function DetailScreen({
     Details: event.description || 'The organiser has not added an event description yet.',
     Venue: event.location || 'Venue details are not available yet.',
   };
-  const mapQuery = event.venueLatitude != null && event.venueLongitude != null
+  const hasCoordinates = Number.isFinite(event.venueLatitude) && Number.isFinite(event.venueLongitude);
+  const address = event.address?.trim();
+  const mapQuery = hasCoordinates
     ? `${event.venueLatitude},${event.venueLongitude}`
-    : event.location;
+    : address || event.location;
   const mapUrl = `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&output=embed`;
   const directionsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
-  const shareUrl = new URL(`/events/${encodeURIComponent(event.id)}`, window.location.origin).toString();
+  const shareUrl = new URL(eventPath(event), window.location.origin).toString();
 
   return (
     <section className="screen detail-screen" aria-label={`${event.title} details`}>
       <header className="detail-header">
         <button className="icon-button" aria-label="Go back" onClick={onBack}><Icon name="arrow" /></button>
-        <strong>{event.title}</strong>
+        <h1>Event details</h1>
         <button type="button" className="icon-button detail-share-button" aria-label={`Share ${event.title}`} title="Share event" onClick={() => setShareOpen(true)}><Share2 size={17} strokeWidth={1.8} /></button>
       </header>
       <ShareDialog open={shareOpen} title={event.title} url={shareUrl} description="Share this event with friends." onClose={() => setShareOpen(false)} />
 
-      <div className="detail-hero">
-        <EventImage event={event} />
-        <div className="date-badge"><strong>{event.day}</strong><span>{event.month}</span></div>
-        {isPast && <span className="event-past-badge detail-past-badge">Past</span>}
+      <div className="detail-cover-column">
+        <div className="detail-hero">
+          <EventImage event={event} />
+          <div className="date-badge"><strong>{event.day}</strong><span>{event.month}</span></div>
+          {isPast && <span className="event-past-badge detail-past-badge">Past</span>}
+        </div>
+        {event.tags?.length ? <div className="detail-event-tags" aria-label="Event tags">{event.tags.filter(tag => tag.trim()).map((tag, index) => <span key={`${tag}-${index}`}>{tag}</span>)}</div> : null}
       </div>
 
       <div className="event-title-row">
-        <OrganizerAvatar color="#ef8b38" image={event.organizerLogo} name={event.organizer} />
         <div className="title-copy">
           <span>{event.category.toUpperCase()}</span>
-          <h1>{event.title}</h1>
-          <p>Presented by <NavLink className="underline underline-offset-4" to={`/organizers/${encodeURIComponent(event.organizer)}`}>{event.organizer}</NavLink></p>
+          <div className="event-name-row">
+            <h1>{event.title}</h1>
+            <button className={isFavorite ? 'heart-button liked' : 'heart-button'} aria-label="Favorite event" aria-pressed={isFavorite} onClick={toggleFavorite}><Icon name="heart" size={18} /></button>
+          </div>
+          <div className="event-organizer-profile">
+            <OrganizerAvatar color="#ef8b38" image={event.organizerLogo} name={event.organizer} />
+            <div><span>Presented by</span><p><NavLink className="underline underline-offset-4" to={organizerPath({ id: event.organizerId, name: event.organizer })}>{event.organizer}</NavLink></p></div>
+          </div>
         </div>
-        <button
-          className={isFavorite ? 'heart-button liked' : 'heart-button'}
-          aria-label="Favorite event"
-          aria-pressed={isFavorite}
-          onClick={toggleFavorite}
-        >
-          <Icon name="heart" size={18} />
-        </button>
       </div>
 
       <div className="fact-grid">
@@ -562,6 +575,7 @@ function OrganizersScreen({
             <OrganizerCard
               key={organizer.id}
               organizer={organizer}
+              organizers={organizers}
               following={isFollowing}
               onToggle={() => toggleFollow(organizer.id)}
               linkName
@@ -639,13 +653,7 @@ export function SiteLayout() {
   }
   function switchToOrganizer() {
     setMenuOpen(false);
-    if (user) {
-      window.location.assign('/dashboard');
-      return;
-    }
-    setSignInMode('signin');
-    setSignInAudience('organizer');
-    setSignInOpen(true);
+    window.location.assign('/organizer');
   }
   async function signOut() {
     const { error } = await supabase.auth.signOut();
@@ -669,8 +677,8 @@ export function SiteLayout() {
       <header className="site-header">
         <NavLink className="site-brand reference-wordmark" to="/" aria-label="QPassa home"><Brand /></NavLink>
         <nav aria-label="Primary navigation">
-          <NavLink to="/events">Calendar</NavLink>
           <NavLink to="/" end>Discover</NavLink>
+          <NavLink to="/events">Calendar</NavLink>
           <NavLink to="/organizers">Organizers</NavLink>
           <NavLink to="/tickets">My tickets</NavLink>
           <NavLink to="/about">About Us</NavLink>
@@ -755,7 +763,7 @@ export function DiscoverPage() {
         setSearch={setSearch}
         favorites={data.favoriteEventIds}
         toggleFavorite={id => { void data.toggleFavorite(id); }}
-        openDetail={id => navigate(`/events/${id}`)}
+        openDetail={id => { const selected = upcomingEvents.find(event => event.id === id); navigate(selected ? eventPath(selected) : `/events/${encodeURIComponent(id)}`); }}
         openOrganizers={() => navigate('/organizers')}
         followedOrganizerIds={data.followedOrganizerIds}
         toggleFollow={id => { void data.toggleFollow(id); }}
@@ -764,12 +772,12 @@ export function DiscoverPage() {
       {(upcomingEvents.length > 1 || pastEvents.length > 0) && <section className="event-collection" aria-labelledby="more-events-title">
         <div className="section-heading collection-heading"><h2 id="more-events-title">{upcomingEvents.length ? 'Upcoming events' : 'Past events'}</h2><span className="result-count">{upcomingEvents.length} upcoming</span></div>
         {upcomingEvents.length > 0 && <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-          {upcomingEvents.map(event => <EventCard key={event.id} event={event} favorite={data.favoriteEventIds.includes(event.id)} onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(`/events/${event.id}`)} />)}
+          {upcomingEvents.map(event => <EventCard key={event.id} event={event} favorite={data.favoriteEventIds.includes(event.id)} onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(eventPath(event))} />)}
         </div>}
         {pastEvents.length > 0 && <section className="past-events-section" aria-labelledby="past-events-title">
           <div className="section-heading collection-heading"><h2 id="past-events-title">Past events</h2><span className="result-count">{pastEvents.length} past</span></div>
           <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-            {pastEvents.map(event => <EventCard key={event.id} event={event} favorite={data.favoriteEventIds.includes(event.id)} onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(`/events/${event.id}`)} />)}
+            {pastEvents.map(event => <EventCard key={event.id} event={event} favorite={data.favoriteEventIds.includes(event.id)} onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(eventPath(event))} />)}
           </div>
         </section>}
       </section>}
@@ -874,7 +882,7 @@ export function EventsPage() {
       {eventGroups.length
         ? <div className="event-date-groups">{eventGroups.map(([date, events]) => <section className={`event-date-group${view === 'list' ? ' is-list-view' : ''}`} key={date} aria-labelledby={`event-date-${date}`}>
             <header className="event-date-header"><h3 id={`event-date-${date}`}>{eventDateHeading(date)}</h3><span>{events.length} {events.length === 1 ? 'event' : 'events'}</span></header>
-            <div className={view === 'grid' ? 'events-grid' : 'events-list'}>{events.map(event => <EventCard key={event.id} event={event} variant={view} favorite={data.favoriteEventIds.includes(event.id)} onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(`/events/${event.id}`)} />)}</div>
+            <div className={view === 'grid' ? 'events-grid' : 'events-list'}>{events.map(event => <EventCard key={event.id} event={event} variant={view} favorite={data.favoriteEventIds.includes(event.id)} onFavorite={() => { void data.toggleFavorite(event.id); }} onOpen={() => navigate(eventPath(event))} />)}</div>
           </section>)}</div>
         : <div className="events-empty"><h2>No upcoming events found</h2><p>Try a different date, price, or category.</p><button className="white-action" onClick={clearFilters}>Clear filters</button></div>}
     </section>
@@ -886,8 +894,14 @@ export function EventPage() {
   const navigate = useNavigate();
   const data = useAttendeeData();
   const { user } = useAuth();
-  const event = data.events.find((item) => item.id === eventId);
+  const event = data.events.find((item) => item.id === eventId || eventSlug(item.title) === eventId);
   const eventIsPast = event ? isPastEvent(event) : false;
+  const relatedEvents = event ? data.events
+    .filter(candidate => candidate.id !== event.id && !isPastEvent(candidate))
+    .map(candidate => ({ event: candidate, score: Number(candidate.category === event.category) * 2 + (candidate.tags ?? []).filter(tag => (event.tags ?? []).includes(tag)).length }))
+    .sort((left, right) => right.score - left.score || left.event.startDate.localeCompare(right.event.startDate))
+    .slice(0, 3)
+    .map(item => item.event) : [];
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutTierId, setCheckoutTierId] = useState<string | undefined>();
 
@@ -906,6 +920,10 @@ export function EventPage() {
           onCheckout={ticketTierId => { if (eventIsPast) return; setCheckoutTierId(ticketTierId); if (!user) { requestSignIn(); return; } setCheckoutOpen(true); }}
         />
       </PageFrame>
+      {relatedEvents.length > 0 && <section className="related-events-section" aria-labelledby="related-events-heading">
+        <div className="section-heading"><h2 id="related-events-heading">Related events</h2><span className="result-count">{relatedEvents.length} {relatedEvents.length === 1 ? 'event' : 'events'}</span></div>
+        <div className="related-events-grid">{relatedEvents.map(relatedEvent => <EventCard key={relatedEvent.id} event={relatedEvent} favorite={data.favoriteEventIds.includes(relatedEvent.id)} onFavorite={() => { void data.toggleFavorite(relatedEvent.id); }} onOpen={() => navigate(eventPath(relatedEvent))} />)}</div>
+      </section>}
       {checkoutOpen && (
         <FreeTicketCheckout
           event={event}
@@ -1080,7 +1098,7 @@ function FreeTicketCheckout({ event, initialTierId, onClose, onViewTicket }: { e
         <dl className="my-6 space-y-3 border-y border-[#ffffff24] py-5 text-sm"><div className="flex justify-between"><dt>Tickets</dt><dd>{formatPrice(0)}</dd></div><div className="flex justify-between pt-2 text-lg font-bold"><dt>Total · BIF</dt><dd>{formatPrice(0)}</dd></div></dl>
         <div className="checkout-notice"><strong>Free booking · no payment needed</strong><p>This checkout only issues tickets with a zero price. Paid tickets are not available yet.</p></div>
         {(event.refundPolicy || event.entryPolicy || event.termsAndConditions) && <section className="checkout-event-policies mt-5"><h3>Event policies</h3>{event.entryPolicy && <div><strong>Entry requirements</strong><EventRichTextContent className="checkout-event-policy-copy" value={event.entryPolicy} /></div>}{event.refundPolicy && <div><strong>Refund policy</strong><EventRichTextContent className="checkout-event-policy-copy" value={event.refundPolicy} /></div>}{event.termsAndConditions && <div><strong>Terms & conditions</strong><EventRichTextContent className="checkout-event-policy-copy" value={event.termsAndConditions} /></div>}</section>}
-        <label className="mt-5 flex items-start gap-3 text-sm leading-relaxed"><input className="mt-1" type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} />I confirm I am at least 18, these attendee details are correct, and this booking is free{(event.refundPolicy || event.entryPolicy || event.termsAndConditions) ? ', and agree to the event policies shown above.' : '.'}</label>
+        <label className="mt-5 flex items-center gap-2 whitespace-nowrap text-[11px] leading-tight"><input className="m-0 shrink-0" type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} /><span>I confirm I’m 18+ and accept the event terms &amp; conditions.</span></label>
         {error && <p role="alert" className="mt-3 text-sm text-[#ffc8c8]">{error}</p>}
         <div className="mt-6 flex gap-3"><button className="secondary-action" onClick={() => setStep(1)}>Back</button><button className="white-action flex-1" disabled={!agreed || loading} onClick={() => void completeFreeBooking()}>{loading ? 'Issuing tickets…' : 'Complete free booking'}</button></div>
       </div>}

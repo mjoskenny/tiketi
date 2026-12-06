@@ -1,30 +1,29 @@
-import { useState, useEffect, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef } from 'react'
+import { ArrowRight, Moon, Sun } from 'lucide-react'
 import { useAuth } from './context/AuthContext'
-import AgentTicketPage from './pages/AgentTicketPage'
-import OrganizerDashboardPage from './pages/OrganizerDashboardPage'
-import AgentDashboardPage from './pages/AgentDashboardPage'
-import AdminDashboardPage from './pages/AdminDashboardPage'
-import OrganizerSetupPage from './pages/OrganizerSetupPage'
 import { QPassaMark } from './components/QPassaMark'
+import { SignInModal } from '../attendee-platform/src/app/sign-in'
 import { supabase } from './lib/supabase'
 import i18n from './lib/i18n'
 import { getCookiePreferences, hasSavedCookieConsent, resetCookiePreferences, saveCookiePreferences, type CookiePreferences } from './lib/cookies'
 import { configureConsentTracking, trackConsentedPageView } from './lib/consentedTracking'
 
+const OrganizerDashboardPage = lazy(() => import('./pages/OrganizerDashboardPage'))
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
+const OrganizerSetupPage = lazy(() => import('./pages/OrganizerSetupPage'))
+
 type PublicPlatformSettings = { google_analytics_id: string; meta_pixel_id: string }
 const DEFAULT_PUBLIC_PLATFORM_SETTINGS: PublicPlatformSettings = { google_analytics_id: '', meta_pixel_id: '' }
 
 type Page =
-  | 'agent-ticket'
   | 'dashboard'
-  | 'agent-dashboard'
+  | 'organizer-landing'
   | 'admin-dashboard'
   | 'organizer-setup'
 
 const PAGE_PATHS: Record<Page, string> = {
-  'agent-ticket': '/agent-ticket',
   dashboard: '/dashboard',
-  'agent-dashboard': '/agent-dashboard/overview',
+  'organizer-landing': '/organizer',
   'admin-dashboard': '/admin-dashboard',
   'organizer-setup': '/organizer-setup',
 }
@@ -37,27 +36,21 @@ const PATH_PAGES = Object.entries(PAGE_PATHS).reduce<Record<string, Page>>((page
 function pageFromPath(pathname: string): Page {
   const normalizedPath = pathname.replace(/\/$/, '') || '/'
   if (normalizedPath === '/dashboard' || normalizedPath.startsWith('/dashboard/')) return 'dashboard'
-  if (normalizedPath === '/agent-dashboard' || normalizedPath.startsWith('/agent-dashboard/')) return 'agent-dashboard'
   if (normalizedPath === '/admin-dashboard' || normalizedPath.startsWith('/admin-dashboard/')) return 'admin-dashboard'
-  if (normalizedPath === '/agent-ticket') return 'agent-ticket'
   return PATH_PAGES[normalizedPath] ?? 'dashboard'
 }
 
 function pathForPage(page: Page) { return PAGE_PATHS[page] }
 
 export default function App() {
-  const { user, profile, loading, profileLoading, agentAssignments, agentInvitations, isPlatformAdmin } = useAuth()
+  const { user, profile, loading, profileLoading, isPlatformAdmin } = useAuth()
   const [page, setPage] = useState<Page>(() => pageFromPath(window.location.pathname))
   const [keepOrganizerDashboardMounted, setKeepOrganizerDashboardMounted] = useState(() => pageFromPath(window.location.pathname) === 'dashboard')
-  const [keepAgentDashboardMounted, setKeepAgentDashboardMounted] = useState(() => pageFromPath(window.location.pathname) === 'agent-dashboard')
   const [keepAdminDashboardMounted, setKeepAdminDashboardMounted] = useState(() => pageFromPath(window.location.pathname) === 'admin-dashboard')
   const dashboardPaths = useRef({
     organizer: window.location.pathname.startsWith('/dashboard') ? window.location.pathname : '/dashboard/analytics',
-    agent: window.location.pathname.startsWith('/agent-dashboard') ? window.location.pathname : '/agent-dashboard/overview',
     admin: window.location.pathname.startsWith('/admin-dashboard') ? window.location.pathname : '/admin-dashboard',
   })
-  const [ticketData, setTicketData] = useState<any>(null)
-  const [checkoutEventId, setCheckoutEventId] = useState<string | null>(null)
   const [publicPlatformSettings, setPublicPlatformSettings] = useState<PublicPlatformSettings>(DEFAULT_PUBLIC_PLATFORM_SETTINGS)
   useEffect(() => {
     let isMounted = true
@@ -93,39 +86,33 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (page !== 'dashboard' || loading || user) return
+    window.history.replaceState({}, '', PAGE_PATHS['organizer-landing'])
+    setPage('organizer-landing')
+  }, [page, loading, user])
+
+  useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [page])
 
-  const navigate = (target: string, extra?: unknown) => {
-    if (target === 'agent-dashboard' || target === 'agent-ticket') {
-      window.history.replaceState({}, '', '/dashboard')
-      setPage('dashboard')
-      return
-    }
-    if (target === 'auth-organizer') {
-      window.location.assign(user ? '/dashboard' : '/?openSignIn=organizer')
-      return
-    }
+  const navigate = (target: string, _extra?: unknown) => {
     const p = target as Page
     if (page === 'dashboard' && window.location.pathname.startsWith('/dashboard')) dashboardPaths.current.organizer = window.location.pathname
-    if (page === 'agent-dashboard' && window.location.pathname.startsWith('/agent-dashboard')) dashboardPaths.current.agent = window.location.pathname
     if (page === 'admin-dashboard' && window.location.pathname.startsWith('/admin-dashboard')) dashboardPaths.current.admin = window.location.pathname
     if (p === 'dashboard') setKeepOrganizerDashboardMounted(true)
-    if (p === 'agent-dashboard') setKeepAgentDashboardMounted(true)
     if (p === 'admin-dashboard') setKeepAdminDashboardMounted(true)
-    if (p === 'agent-ticket' && extra) setTicketData(extra)
     setPage(p)
     const path = p === 'dashboard' && page !== 'dashboard'
       ? dashboardPaths.current.organizer
-      : p === 'agent-dashboard' && page !== 'agent-dashboard'
-        ? dashboardPaths.current.agent
-        : p === 'admin-dashboard' && page !== 'admin-dashboard'
+      : p === 'admin-dashboard' && page !== 'admin-dashboard'
           ? dashboardPaths.current.admin
           : pathForPage(p)
     if (path && window.location.pathname !== path) window.history.pushState({}, '', path)
   }
 
   const [cookiePreferences, setCookiePreferences] = useState<CookiePreferences>(() => getCookiePreferences())
+  const [showOrganizerSignIn, setShowOrganizerSignIn] = useState(false)
+  const [organizerLandingTheme, setOrganizerLandingTheme] = useState<'dark' | 'light'>(() => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
   const [showCookieBanner, setShowCookieBanner] = useState<boolean>(() => !hasSavedCookieConsent())
   const lastTrackedRoute = useRef('')
 
@@ -156,6 +143,13 @@ export default function App() {
     setShowCookieBanner(false)
   }
 
+  const toggleOrganizerLandingTheme = () => {
+    const next = organizerLandingTheme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    window.localStorage.setItem('qpassa-theme', next)
+    setOrganizerLandingTheme(next)
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--background)' }}>
@@ -167,10 +161,8 @@ export default function App() {
     )
   }
 
-  // Auth pages — full screen, no nav
   return (
     <div style={{ background: 'var(--background)', minHeight: '100vh' }}>
-
       {showCookieBanner && (
         <div className="fixed bottom-4 right-4 z-[80] w-full max-w-sm px-4">
           <div className="rounded-2xl border border-white/10 bg-[#101413]/95 p-4 shadow-2xl backdrop-blur-xl" style={{ borderColor: 'rgba(255,255,255,0.08)' }}>
@@ -179,7 +171,6 @@ export default function App() {
             <p className="mt-2 text-sm leading-5" style={{ color: 'var(--muted-foreground)' }}>
               {i18n.t('We use cookies to keep the app working, improve your experience, and remember your preferences.')}
             </p>
-
             <div className="mt-4 flex flex-wrap gap-2">
               <button type="button" onClick={() => { setCookiePreferences(resetCookiePreferences()); setShowCookieBanner(false) }} className="flex-1 rounded-xl border px-3 py-2 text-sm font-semibold" style={{ background: 'transparent', borderColor: 'rgba(255,255,255,0.12)', color: 'var(--foreground)' }}>
                 {i18n.t('Necessary only')}
@@ -192,18 +183,38 @@ export default function App() {
         </div>
       )}
 
-      {page === 'agent-ticket' && ticketData && <AgentTicketPage data={ticketData as any} navigate={navigate} />}
-      {page === 'organizer-setup' && <OrganizerSetupPage navigate={navigate} />}
+      {page === 'organizer-setup' && <Suspense fallback={null}><OrganizerSetupPage navigate={navigate} /></Suspense>}
+      {page === 'organizer-landing' && !user && (
+        <main className="organizer-minimal-page">
+          <header className="organizer-minimal-header">
+            <a href="/" className="organizer-minimal-brand"><QPassaMark className="organizer-minimal-logo" /><span>QPassa</span></a>
+            <button type="button" className="organizer-minimal-theme" aria-label={`Switch to ${organizerLandingTheme === 'dark' ? 'light' : 'dark'} mode`} onClick={toggleOrganizerLandingTheme}>{organizerLandingTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
+          </header>
+          <section className="organizer-minimal-content">
+            <div className="organizer-minimal-intro">
+              <h1>Your events,<br /><span>made simple.</span></h1>
+              <p className="organizer-minimal-description">Create, manage, and welcome people to the moments that matter.</p>
+              <div className="organizer-minimal-tags" aria-label="Event types"><span>♪ &nbsp; Live music</span><span>✳ &nbsp; Community</span><span>✦ &nbsp; Good times</span></div>
+            </div>
+            <div className="organizer-minimal-card">
+              <p className="organizer-minimal-card-eyebrow">WELCOME TO QPASSA</p>
+              <h2>Make it a good one.</h2>
+              <p>Sign in to pick up where you left off, or create your organizer account.</p>
+              <button type="button" className="organizer-minimal-signin" onClick={() => setShowOrganizerSignIn(true)}>Continue <ArrowRight size={17} /></button>
+              <span className="organizer-minimal-card-note">One account for every event.</span>
+            </div>
+          </section>
+          {showOrganizerSignIn && <SignInModal audience="organizer" onClose={() => setShowOrganizerSignIn(false)} />}
+        </main>
+      )}
+      {page === 'organizer-landing' && user && <div className="organizer-sign-in-gate organizer-minimal-page"><header className="organizer-minimal-header"><a href="/" className="organizer-minimal-brand"><QPassaMark className="organizer-minimal-logo" /><span>QPassa</span></a><button type="button" className="organizer-minimal-theme" aria-label={`Switch to ${organizerLandingTheme === 'dark' ? 'light' : 'dark'} mode`} onClick={toggleOrganizerLandingTheme}>{organizerLandingTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button></header><section className="organizer-minimal-content"><div className="organizer-minimal-intro"><h1>Welcome<br /><span>back.</span></h1><p className="organizer-minimal-description">Continue to your events, tickets, and audience tools.</p></div><div className="organizer-minimal-card"><p className="organizer-minimal-card-eyebrow">GOOD TO SEE YOU</p><h2>Your next event awaits.</h2><p>Pick up where you left off and keep the good things moving.</p><button type="button" className="organizer-minimal-signin" onClick={() => navigate('dashboard')}><span className="organizer-continue-label">Continue as {profile?.full_name || user.email?.split('@')[0] || 'you'}</span><ArrowRight size={17} /></button><span className="organizer-minimal-card-note">Signed in as {user.email}</span></div></section></div>}
       {(page === 'dashboard' || keepOrganizerDashboardMounted) && (
         <div style={{ display: page === 'dashboard' ? 'block' : 'none', width: '100%', minHeight: '100vh' }}>
           {!user
-            ? <div className="flex items-center justify-center min-h-screen flex-col gap-4 pt-16">
-                <p className="text-xl font-bold">Sign in to access the dashboard</p>
-                <button onClick={() => navigate('auth-organizer')} className="px-6 py-3 rounded-xl font-bold" style={{ background: 'var(--primary)', color: '#fff' }}>Sign in as Organizer</button>
-              </div>
+            ? null
             : profileLoading
                 ? null
-              : <OrganizerDashboardPage navigate={navigate} />
+              : <Suspense fallback={null}><OrganizerDashboardPage navigate={navigate} /></Suspense>
           }
         </div>
       )}
@@ -214,20 +225,8 @@ export default function App() {
             : profileLoading
               ? <div className="flex min-h-screen items-center justify-center"><div className="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }} /></div>
               : isPlatformAdmin
-                ? <AdminDashboardPage navigate={navigate} />
+                ? <Suspense fallback={null}><AdminDashboardPage navigate={navigate} /></Suspense>
                 : <div className="flex min-h-screen items-center justify-center flex-col gap-4"><p className="text-xl font-bold">Admin access required.</p><p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>This account does not have platform admin privileges.</p></div>
-          }
-        </div>
-      )}
-      {(page === 'agent-dashboard' || keepAgentDashboardMounted) && (
-        <div style={{ display: page === 'agent-dashboard' ? 'block' : 'none', width: '100%', minHeight: '100vh' }}>
-          {!user
-            ? <div className="flex min-h-screen items-center justify-center flex-col gap-4 pt-16"><p className="text-xl font-bold">Sign in to access agent tools</p><button onClick={() => navigate('auth-organizer')} className="px-6 py-3 rounded-xl font-bold" style={{ background: 'var(--primary)', color: '#fff' }}>Sign In</button></div>
-            : profileLoading
-              ? <div className="flex min-h-screen items-center justify-center"><div className="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }} /></div>
-              : agentAssignments.length > 0 || agentInvitations.length > 0
-                ? <AgentDashboardPage navigate={navigate} />
-                : <div className="flex min-h-screen items-center justify-center flex-col gap-4"><p className="text-xl font-bold">Agent access required.</p><p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>This account does not have an active agent assignment.</p></div>
           }
         </div>
       )}

@@ -189,7 +189,7 @@ export function LocaleContent({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-export function LanguageSwitcher({ floating = false, bare = false }: { floating?: boolean; bare?: boolean }) {
+export function LanguageSwitcher({ floating = false, bare = false, showLabel = false, menuItem = false }: { floating?: boolean; bare?: boolean; showLabel?: boolean; menuItem?: boolean }) {
   const [, setLanguage] = useState(i18n.resolvedLanguage ?? 'en')
   useEffect(() => {
     const handleLanguageChanged = (nextLanguage: string) => setLanguage(nextLanguage)
@@ -204,7 +204,8 @@ export function LanguageSwitcher({ floating = false, bare = false }: { floating?
   return (
     <button
       type="button"
-      className={`${floating ? 'fixed right-4 top-4 z-[100]' : ''} inline-flex h-9 w-9 items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${bare ? 'rounded-md bg-transparent p-0 shadow-none hover:bg-transparent' : 'rounded-xl border border-white/15 bg-black/60 shadow-lg hover:bg-white/10'}`}
+      role={menuItem ? 'menuitem' : undefined}
+      className={`${floating ? 'fixed right-4 top-4 z-[100]' : ''} ${showLabel ? 'qpassa-language-switcher-with-label' : 'inline-flex h-9 w-9 items-center justify-center'} transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${bare && !showLabel ? 'rounded-md bg-transparent p-0 shadow-none hover:bg-transparent' : !bare ? 'rounded-xl border border-white/15 bg-black/60 shadow-lg hover:bg-white/10' : ''}`}
       aria-label={i18n.t(languageSwitchLabel)}
       title={i18n.t(`Switch to ${nextLanguageName}`)}
       onClick={() => {
@@ -218,6 +219,7 @@ export function LanguageSwitcher({ floating = false, bare = false }: { floating?
         aria-hidden="true"
         className="h-5 w-7 rounded-sm border border-white/50 object-cover"
       />
+      {showLabel && <span>{languageName}</span>}
     </button>
   )
 }

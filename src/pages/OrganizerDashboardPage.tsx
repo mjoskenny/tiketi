@@ -1,5 +1,5 @@
 // Organizer operations workspace, including the filterable event-card listing.
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import i18n from '../lib/i18n'
 import { signOut, supabase } from '../lib/supabase'
@@ -16,7 +16,7 @@ import { currentLocale, formatLocaleDate } from '../lib/locale'
 import StatusBadge from '../components/StatusBadge'
 import OrganizerDashboardNav from '../components/OrganizerDashboardNav'
 import RichTextEditor, { RichTextContent } from '../components/RichTextEditor'
-import { ArrowDownLeft, ArrowUpRight, Bell, Building2, CalendarDays, CalendarPlus, ChartNoAxesCombined, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, Download, Filter, Heart, LayoutDashboard, MapPin, MoreHorizontal, Plus, ReceiptText, RotateCcw, Search, Settings, Shield, Tag, TicketCheck, UserRound, UsersRound, Wallet, type LucideIcon } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Bell, Building2, CalendarDays, CalendarPlus, ChartNoAxesCombined, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, Download, Filter, Heart, ImagePlus, LayoutDashboard, MapPin, MoreHorizontal, Plus, ReceiptText, RotateCcw, Search, Settings, Shield, Tag, TicketCheck, UserRound, UsersRound, Wallet, type LucideIcon } from 'lucide-react'
 
 type Section = 'overview' | 'analytics' | 'events' | 'orders' | 'customers' | 'followers' | 'members' | 'settings' | 'subscriptions' | 'transactions' | 'payouts' | 'refunds' | 'notifications'
 type AnalyticsRange = 'all' | 'day' | 'week' | 'month' | 'year' | 'custom'
@@ -287,6 +287,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
   const [eventWizardId, setEventWizardId] = useState<string | null>(() => eventWizardIdFromPath(window.location.pathname))
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+  const [profileAlertDismissed, setProfileAlertDismissed] = useState(false)
   const [overviewCalendarMonth, setOverviewCalendarMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   const [overviewCalendarDate, setOverviewCalendarDate] = useState(() => localDateKey(new Date()))
   const [complianceReminderVisible, setComplianceReminderVisible] = useState(true)
@@ -329,7 +330,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
   const [ordersPeriod, setOrdersPeriod] = useState<OrdersPeriod>('all')
   const [customersSearch, setCustomersSearch] = useState('')
   const [customersPeriod, setCustomersPeriod] = useState<OrdersPeriod>('all')
-  const [organizerSettingsTab, setOrganizerSettingsTab] = useState<OrganizerSettingsTab>('roles')
+  const [organizerSettingsTab, setOrganizerSettingsTab] = useState<OrganizerSettingsTab>('workspace')
   const [organizerSettingsPreferences, setOrganizerSettingsPreferences] = useState<Record<string, boolean>>({ email_notifications: true, event_reminders: true, promotions: false, nearby_events: true })
   const [organizerPreferenceSaving, setOrganizerPreferenceSaving] = useState<string | null>(null)
   const [organizerDetailsDraft, setOrganizerDetailsDraft] = useState({ name: organizer?.name ?? '', city: organizer?.city ?? '', website: organizer?.website ?? '', phone: organizer?.phone ?? '' })
@@ -395,7 +396,33 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
   const canViewEvents = isOwner || membershipPermissions.all === true || membershipPermissions.events === true || membershipPermissions.checkin === true || membershipPermissions.orders === true
   const canCheckIn = isOwner || membershipPermissions.all === true || membershipPermissions.checkin === true
   const canRecordTransactions = isOwner || membershipPermissions.all === true || membershipPermissions.orders === true
-  const visibleNav = NAV.filter(item => canAccessSection(item.key))
+  const visibleNav = NAV.filter(item => item.key !== 'notifications' && canAccessSection(item.key))
+  const organizationContactEmail = String((organizer as any)?.organization_email ?? profile?.email ?? user?.email ?? '').trim()
+  const organizationCoreFields = [
+    organizer?.name,
+    (organizer as any)?.organization_type,
+    (organizer as any)?.category,
+    (organizer as any)?.country,
+    (organizer as any)?.currency,
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(organizationContactEmail) ? organizationContactEmail : '',
+    organizer?.logo_url,
+    (organizer as any)?.background_image_url,
+  ]
+  const organizationSocialLinks = (organizer as any)?.social_links
+  const hasOrganizationSocialLink = Boolean(organizationSocialLinks && typeof organizationSocialLinks === 'object'
+    && Object.values(organizationSocialLinks).some(value => String(value ?? '').trim()))
+  const organizationProfileDetails = [
+    organizer?.description,
+    organizer?.phone || profile?.phone,
+    organizer?.city,
+    (organizer as any)?.address,
+    organizer?.website,
+    hasOrganizationSocialLink ? 'social-link' : '',
+  ]
+  const completedCoreFields = organizationCoreFields.filter(value => String(value ?? '').trim()).length
+  const completedProfileDetails = organizationProfileDetails.filter(value => String(value ?? '').trim()).length
+  const organizationProfileCompletion = Math.round((completedCoreFields * 2 + completedProfileDetails) / (organizationCoreFields.length * 2 + organizationProfileDetails.length) * 100)
+  const organizationProfileIncomplete = isOwner && Boolean(organizer) && organizationProfileCompletion < 100
 
   useEffect(() => {
     const handlePathChange = () => {
@@ -1305,7 +1332,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
         const isAwaitingAgentCash = selectedOrder.status === 'pending' && agentSale?.payment_mode === 'cash' && agentSale.status === 'awaiting_payment'
         return (
           <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4" onClick={() => setSelectedOrder(null)}>
-            <div className="organizer-modal w-full max-w-lg rounded-2xl border p-5" style={{ background: 'var(--card)', borderColor: 'var(--border)' }} onClick={event => event.stopPropagation()}>
+            <div className="organizer-modal organizer-reservation-detail-modal w-full max-w-lg rounded-2xl border p-5" style={{ background: 'var(--card)', borderColor: 'var(--border)' }} onClick={event => event.stopPropagation()}>
               <div className="flex items-start justify-between gap-4 border-b pb-4" style={{ borderColor: 'var(--border)' }}>
                 <div><p className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: 'var(--primary)' }}>{FEATURES.mvpLaunch ? 'Reservation details' : 'Order details'}</p><h2 className="mt-1 text-xl font-black">{selectedOrder.id.slice(0, 8)}…</h2></div>
                 <button onClick={() => setSelectedOrder(null)} className="text-xl" style={{ color: 'var(--muted-foreground)' }}>×</button>
@@ -1361,6 +1388,7 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
         sectionPaths={SECTION_PATHS}
         onSelectSection={key => selectSection(key as Section)}
         organizationName={organizer.name}
+        organizationLogoUrl={organizer.logo_url ?? null}
         organizationRole={isOwner ? 'Owner' : teamMembership?.organizer_roles?.name ?? 'Team member'}
         organizerOptions={organizerOptions}
         activeOrganizerId={organizer.id}
@@ -1400,19 +1428,19 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
             </div>
           </aside>}
 
+          {organizationProfileIncomplete && !profileAlertDismissed && <aside className="organizer-overview-empty organizer-profile-alert mb-5 flex flex-wrap items-center justify-between gap-4" role="status" aria-label="Organization profile setup reminder"><div><strong>Complete your organization profile</strong><p>Finish your organization setup to complete your workspace profile.</p></div><div className="organizer-profile-alert-actions"><button type="button" className="organizer-profile-alert-setup" onClick={() => navigate('organizer-setup')}>Open organization setup <ArrowUpRight size={15} /></button><button type="button" className="organizer-profile-alert-close" aria-label="Dismiss profile setup reminder" onClick={() => setProfileAlertDismissed(true)}><XIcon size={16} /></button></div></aside>}
+
           {section === 'overview' && <section className="organizer-overview-page space-y-7">
             <header className="organizer-analytics-page-heading organizer-orders-heading organizer-dashboard-overview-heading">
               <div className="organizer-analytics-title-block"><h3>{t('Overview')}</h3><p>Published events, free reservations, and attendee activity in one place.</p></div>
               <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? t('Updated {{time}}', { time: lastUpdated.toLocaleTimeString() }) : t('Loading workspace activity')}</div>
             </header>
-            {isOwner && organizer && ([organizer.name, organizer.description, (organizer as any).organization_email, organizer.phone, organizer.city].filter(value => String(value ?? '').trim()).length < 5) && <aside className="organizer-overview-empty flex flex-wrap items-center justify-between gap-4"><div><strong>Complete your organization profile</strong><p>Use the official setup to update your organization details and submit them for review.</p></div><button type="button" onClick={() => navigate('organizer-setup')}>Open organization setup <ArrowUpRight size={15} /></button></aside>}
             <div className="organizer-overview-stat-grid">
               <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>Free reservations</small><strong>{canViewOverviewAnalytics ? totalTicketsSold.toLocaleString() : '—'}</strong><span>{canViewOverviewAnalytics ? 'Tickets reserved across your events' : t('Analytics access required')}</span></article>
               <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><CalendarDays size={17} strokeWidth={1.8} /></span><small>{t('Published events')}</small><strong>{canViewEvents ? publishedEvents : '—'}</strong><span>{canViewEvents ? t('{{count}} total in your workspace', { count: events.length }) : t('Event access required')}</span></article>
               <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>Tickets remaining</small><strong>{canViewEvents ? overviewTicketsRemaining.toLocaleString() : '?'}</strong><span>{canViewEvents ? 'Available across your ticket tiers' : t('Event access required')}</span></article>
               <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><UsersRound size={17} strokeWidth={1.8} /></span><small>{t('Attendees')}</small><strong>{canViewOverviewCustomers ? customers.length.toLocaleString() : '—'}</strong><span>{canViewOverviewCustomers ? `${orders.length.toLocaleString()} reservations recorded` : t('Customer access required')}</span></article>
             </div>
-
             <div className="organizer-overview-feature-grid">
               <div className="organizer-overview-feature-left">
 
@@ -1687,13 +1715,6 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                     {unreadOrganizerNotifications.length > 0 && <button type="button" onClick={() => void markAllOrganizerNotificationsRead()} className="organizer-orders-export"><CheckIcon size={14} />{t('Mark all read')}</button>}
                   </header>
 
-                  <div className="organizer-notifications-stat-grid grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><Bell size={17} /></span><small>{t('Total updates')}</small><strong>{organizerNotifications.length.toLocaleString()}</strong><span>{t('Across this workspace')}</span></article>
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><Shield size={17} /></span><small>{t('Unread')}</small><strong>{unreadOrganizerNotifications.length.toLocaleString()}</strong><span>{t('Waiting for your review')}</span></article>
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><CalendarDays size={17} /></span><small>{t('Event updates')}</small><strong>{organizerNotifications.filter(notification => notification.type === 'event' || !!notification.event_id).length.toLocaleString()}</strong><span>{t('Listings and event activity')}</span></article>
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><UsersRound size={17} /></span><small>{t('Followers')}</small><strong>{organizerNotifications.filter(notification => notification.type === 'follower').length.toLocaleString()}</strong><span>{t('Community activity')}</span></article>
-                  </div>
-
                   <section className="organizer-orders-panel organizer-notifications-panel">
                     <div className="organizer-orders-toolbar">
                       <div className="organizer-notifications-panel-heading"><strong>{t('Recent activity')}</strong><small>{filteredOrganizerNotifications.length} {t('update')}{filteredOrganizerNotifications.length === 1 ? '' : 's'} {t('in this view')}</small></div>
@@ -1746,13 +1767,6 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                     <div className="organizer-analytics-title-block"><h3>{t('Events')}</h3><p>{canManageEvents ? t('Manage event listings, ticket inventory, and event status.') : t('Review your assigned events and check in attendees.')}</p></div>
                     <div className="organizer-events-header-actions">{canManageEvents && <button type="button" className="organizer-events-create" onClick={openCreateEvent}><Plus size={17} />{t('Create event')}</button>}<div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `${t('Updated')} ${lastUpdated.toLocaleTimeString()}` : t('Loading event activity')}</div></div>
                   </header>
-
-                  <div className="organizer-overview-stat-grid organizer-events-stat-grid">
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><CalendarDays size={17} strokeWidth={1.8} /></span><small>{t('Total events')}</small><strong>{events.length.toLocaleString()}</strong><span>{t('In your workspace')}</span></article>
-                    <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>{t('Published')}</small><strong>{publishedEvents.toLocaleString()}</strong><span>{t('Currently live')}</span></article>
-                    {canViewTicketRows && <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><UsersRound size={17} strokeWidth={1.8} /></span><small>{FEATURES.mvpLaunch ? 'Free reservations' : t('Tickets sold')}</small><strong>{totalTicketsSold.toLocaleString()}</strong><span>{FEATURES.mvpLaunch ? 'Tickets reserved across your events' : t('From confirmed orders')}</span></article>}
-                    {canViewTicketRows && <article className="organizer-overview-stat"><span className="organizer-overview-stat-icon"><TicketCheck size={17} strokeWidth={1.8} /></span><small>{FEATURES.mvpLaunch ? 'Tickets remaining' : t('Tickets available')}</small><strong>{overviewTicketsRemaining.toLocaleString()}</strong><span>{t('Across all events')}</span></article>}
-                  </div>
 
                   <div className="organizer-events-tabs" role="tablist" aria-label={t('Filter events by status')}>
                     {eventFilterTabs.map(tab => {
@@ -1835,12 +1849,6 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                     <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : FEATURES.mvpLaunch ? 'Loading reservations' : 'Loading order activity'}</div>
                   </header>
 
-                  <div className="organizer-orders-summary-grid">
-                    {orderSummaryStatuses.map(({ status, label, tone }) => <button key={status} type="button" className="organizer-orders-summary-card" onClick={() => setOrdersStatusFilter(current => current === status ? 'all' : status)} aria-pressed={ordersStatusFilter === status}>
-                      <span style={{ color: tone }}>{orderStatusCounts[status].toLocaleString()}</span><small>{label}</small>
-                    </button>)}
-                  </div>
-
                   <section className="organizer-orders-panel">
                     <div className="organizer-orders-toolbar">
                       <label className="organizer-orders-search"><Search size={16} aria-hidden="true" /><input type="search" value={ordersSearch} onChange={event => setOrdersSearch(event.target.value)} placeholder={FEATURES.mvpLaunch ? 'Search attendee, event or reservation ID' : 'Search customer, event or order ID'} aria-label={FEATURES.mvpLaunch ? 'Search reservations' : 'Search orders'} />{ordersSearch && <button type="button" onClick={() => setOrdersSearch('')} aria-label="Clear search"><XIcon size={14} /></button>}</label>
@@ -1916,8 +1924,6 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                     <div className="organizer-analytics-title-block"><h3>{FEATURES.mvpLaunch ? 'Attendees' : 'Customers'}</h3><p>{FEATURES.mvpLaunch ? 'See the people who have reserved tickets for your events.' : 'Get to know the people showing up for your events.'}</p></div>
                     <div className="organizer-orders-heading-meta"><span className="organizer-finance-live-dot" />{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : FEATURES.mvpLaunch ? 'Attendee list' : 'Customer list'}</div>
                   </header>
-
-                  <div className="organizer-orders-summary-grid organizer-customers-summary-grid">{FEATURES.mvpLaunch ? <><article className="organizer-orders-summary-card"><span>{customers.length.toLocaleString()}</span><small>Total attendees</small></article><article className="organizer-orders-summary-card"><span>{customers.reduce((sum, customer) => sum + customer.total_orders, 0).toLocaleString()}</span><small>Reservations</small></article><article className="organizer-orders-summary-card"><span>{customers.filter(customer => customer.total_orders > 1).length.toLocaleString()}</span><small>Attendees at multiple events</small></article></> : <><article className="organizer-orders-summary-card"><span>{customers.length.toLocaleString()}</span><small>Total customers</small></article><article className="organizer-orders-summary-card"><span>{customers.filter(customer => customer.total_orders > 1).length.toLocaleString()}</span><small>Returning customers</small></article><article className="organizer-orders-summary-card"><span>{formatPrice(customers.reduce((sum, customer) => sum + customer.total_spent, 0))}</span><small>Total customer spend</small></article><article className="organizer-orders-summary-card"><span>{customers.length ? formatPrice(Math.round(customers.reduce((sum, customer) => sum + customer.total_spent, 0) / customers.length)) : '?'}</span><small>Average spend</small></article></>}</div>
 
                   <section className="organizer-orders-panel organizer-customers-panel">
                     <div className="organizer-orders-toolbar">
@@ -2064,17 +2070,16 @@ export default function OrganizerDashboardPage({ navigate }: Props) {
                     {([['workspace', 'Workspace', Building2], ['notifications', 'Notifications', Bell], ['security', 'Security', KeyIcon]] as const).map(([tab, label, TabIcon]) => <button key={tab} type="button" role="tab" aria-selected={organizerSettingsTab === tab} onClick={() => setOrganizerSettingsTab(tab)}><TabIcon size={15} />{label}</button>)}
                   </div>
 
-                  {organizerSettingsTab === 'workspace' && <section className="organizer-settings-workspace organizer-orders-panel" id="organizer-settings-workspace" aria-labelledby="organizer-settings-workspace-title">
-                    <div className="organizer-settings-section-heading"><span className="organizer-settings-section-icon"><Building2 size={17} /></span><div><h4 id="organizer-settings-workspace-title">Workspace profile</h4><p>Edit the public details associated with {organizer.name}.</p></div><Badge className="organizer-orders-status" label={verificationStatus} /></div>
+                  {organizerSettingsTab === 'workspace' && <section className="organizer-settings-workspace organizer-settings-workspace-plain" id="organizer-settings-workspace" aria-labelledby="organizer-settings-workspace-title">
+                    <div className="organizer-settings-section-heading"><span className="organizer-settings-section-icon"><Building2 size={17} /></span><div><h4 id="organizer-settings-workspace-title">Workspace profile</h4><p>Edit the public details associated with {organizer.name}.</p></div></div>
                     {organizerDetailsNotice && <p className="organizer-settings-security-notice" role="status">{organizerDetailsNotice}</p>}
                     <div className="organizer-settings-edit-grid">
                       <label>Organization name<input value={organizerDetailsDraft.name} onChange={event => setOrganizerDetailsDraft(current => ({ ...current, name: event.target.value }))} placeholder="Organization name" disabled={!isOwner} /></label>
                       <label>City<input value={organizerDetailsDraft.city} onChange={event => setOrganizerDetailsDraft(current => ({ ...current, city: event.target.value }))} placeholder="City or region" disabled={!isOwner} /></label>
                       <label>Website<input type="url" value={organizerDetailsDraft.website} onChange={event => setOrganizerDetailsDraft(current => ({ ...current, website: event.target.value }))} placeholder="https://example.com" disabled={!isOwner} /></label>
                       <label>Contact phone<input type="tel" value={organizerDetailsDraft.phone} onChange={event => setOrganizerDetailsDraft(current => ({ ...current, phone: event.target.value }))} placeholder="Phone number" disabled={!isOwner} /></label>
-                      <div className="organizer-settings-edit-meta"><span><small>Subscription</small><strong className="capitalize">{organizer.subscription_tier}</strong></span><span><small>Account status</small><strong>{verificationStatus === 'verified' ? 'Verified' : verificationStatus === 'pending' ? 'Pending review' : 'Not verified'}</strong></span></div>
                     </div>
-                    <div className="organizer-settings-section-footer"><span>{isOwner ? 'Only organization owners can edit workspace details.' : 'Workspace details are managed by the organization owner.'}</span>{isOwner && <div className="flex flex-wrap gap-2"><button type="button" className="organizer-settings-save-button" onClick={() => navigate('organizer-setup')}>Open full organization setup</button><button type="button" className="organizer-settings-save-button" disabled={organizerDetailsSaving || !organizerDetailsDraft.name.trim()} onClick={() => void saveOrganizerDetails()}>{organizerDetailsSaving ? 'Saving…' : 'Save changes'}</button></div>}</div>
+                    <div className="organizer-settings-section-footer"><span>{isOwner ? 'Only organization owners can edit workspace details.' : 'Workspace details are managed by the organization owner.'}</span>{isOwner && <div className="flex flex-wrap gap-2"><button type="button" className="organizer-settings-save-button" onClick={() => navigate('organizer-setup')}>Open full organization setup</button><button type="button" className="organizer-settings-save-button organizer-settings-save-primary" disabled={organizerDetailsSaving || !organizerDetailsDraft.name.trim()} onClick={() => void saveOrganizerDetails()}>{organizerDetailsSaving ? 'Saving…' : 'Save changes'}</button></div>}</div>
                   </section>}
 
                   {organizerSettingsTab === 'roles' && <>
@@ -2383,9 +2388,24 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
   const [step, setStep] = useState(1)
   const [createdEventId, setCreatedEventId] = useState<string | null>(event?.id ?? null)
   const [form, setForm] = useState(() => ({ title: event?.title ?? '', category: event?.category ?? 'Music', date: event?.date ?? '', end_date: event?.end_date ?? '', time: event?.time ?? '18:00', end_time: event?.end_time ?? '', venue: event?.venue ?? '', venue_latitude: event?.venue_latitude ?? null as number | null, venue_longitude: event?.venue_longitude ?? null as number | null, city: event?.city ?? 'Bujumbura', description: event?.description ?? '', capacity: String(event?.capacity ?? 500), max_reservations_per_user: String(event?.max_reservations_per_user ?? 1), cover_image: event?.cover_image ?? '', tags: event?.tags?.join(', ') ?? '', status: event?.status ?? 'draft', refund_policy: event?.refund_policy ?? 'Tickets are non-refundable', entry_policy: event?.entry_policy ?? 'Valid ID required at entry', terms_and_conditions: event?.terms_and_conditions ?? 'By purchasing a ticket, you agree to attend the event and accept the organizer’s policies.' }))
-  const [venueSearch, setVenueSearch] = useState(event?.venue ?? '')
-  const [venueResults, setVenueResults] = useState<Array<{ display_name: string; lat: string; lon: string; class?: string; type?: string; address?: { city?: string; town?: string; village?: string } }>>([])
+  const [addressSearch, setAddressSearch] = useState(event?.city ?? '')
+  const [mapPreviewAddress, setMapPreviewAddress] = useState(event?.city ?? '')
+  const [venueResults, setVenueResults] = useState<Array<{ display_name: string; name?: string; lat: string; lon: string; class?: string; type?: string; address?: { city?: string; town?: string; village?: string }; custom?: boolean }>>([])
   const [venueSearching, setVenueSearching] = useState(false)
+  const [venueSearchMessage, setVenueSearchMessage] = useState('')
+  const [venueSearchFocused, setVenueSearchFocused] = useState(false)
+  const venueSearchContainerRef = useRef<HTMLDivElement>(null)
+  const venueSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const venueSearchRequest = useRef<AbortController | null>(null)
+  const venueSearchId = useRef(0)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMapPreviewAddress(addressSearch.trim()), 700)
+    return () => window.clearTimeout(timer)
+  }, [addressSearch])
+  useEffect(() => () => {
+    if (venueSearchTimer.current) clearTimeout(venueSearchTimer.current)
+    venueSearchRequest.current?.abort()
+  }, [])
   const [tiers, setTiers] = useState<EventTierForm[]>(() => event?.ticket_tiers?.map(tier => ({ id: tier.id, name: tier.name, price: String(tier.price), quantity: String(tier.quantity), description: tier.description ?? '', ticket_type: tier.ticket_type ?? 'non_consumable', consumable_amount: String(tier.consumable_amount ?? ''), extra_info: tier.extra_info ?? '', expires_at: tier.expires_at ?? '', group_size: String(tier.group_size ?? 1), show_optional_details: Number(tier.group_size ?? 1) !== 1, sold: tier.sold })) ?? [{ name: 'REGULAR', price: '0', quantity: '500', description: 'General admission', ticket_type: 'non_consumable', consumable_amount: '', extra_info: '', expires_at: '', group_size: '1', show_optional_details: false, sold: 0 }])
   const [coverFile, setCoverFile] = useState<File | null>(null)
   const [coverPreview, setCoverPreview] = useState('')
@@ -2399,6 +2419,7 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
     const capacity = Number.parseInt(form.capacity, 10)
     const maxReservationsPerUser = Number.parseInt(form.max_reservations_per_user, 10)
     if (!form.title.trim() || !form.date || !form.venue.trim()) { setError('Event title, date, and venue are required.'); return false }
+    if (!addressSearch.trim()) { setError('Enter the venue address or location.'); return false }
     if (endDateIsBeforeStart) { setError('Event end date must be on or after the start date.'); return false }
     if (endTimeIsBeforeStart) { setError('When the event ends on its start date, the end time must be later than the start time.'); return false }
     if (!Number.isInteger(capacity) || capacity < 1) { setError('Event capacity must be a positive whole number.'); return false }
@@ -2651,34 +2672,67 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
     f('tags', nextTags.join(', '))
   }
 
-  const searchVenues = async (value: string) => {
-    setVenueSearch(value)
-    if (value.trim().length < 3) { setVenueResults([]); return }
+  const searchVenues = (value: string) => {
+    setAddressSearch(value)
+    if (venueSearchTimer.current) clearTimeout(venueSearchTimer.current)
+    venueSearchRequest.current?.abort()
+    const requestId = ++venueSearchId.current
+    const query = value.trim()
+    setVenueResults([])
+    setVenueSearchMessage(query.length < 3 ? (query ? 'Type at least 3 characters to search.' : '') : '')
+    if (query.length < 3) { setVenueSearching(false); return }
     setVenueSearching(true)
-    try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&countrycodes=bi&q=${encodeURIComponent(value)}`)
-      if (response.ok) {
-        const results = await response.json() as typeof venueResults
-        const venueTypes = new Set([
-          'bar', 'pub', 'biergarten', 'nightclub', 'cafe', 'restaurant', 'fast_food',
-          'hotel', 'motel', 'guest_house', 'hostel', 'school', 'college', 'university',
-          'kindergarten', 'stadium', 'sports_centre', 'pitch', 'theatre', 'cinema',
-          'conference_centre', 'community_centre', 'place_of_worship', 'hospital',
-          'clinic', 'museum', 'arts_centre', 'park', 'attraction', 'theme_park',
-        ])
-        setVenueResults(results.filter(result => result.class === 'amenity' || result.class === 'tourism' || result.class === 'leisure' || result.class === 'sport' || result.class === 'historic' || venueTypes.has(result.type ?? '')).slice(0, 5))
+    venueSearchTimer.current = setTimeout(async () => {
+      const controller = new AbortController()
+      venueSearchRequest.current = controller
+      try {
+        // Photon indexes venue names inconsistently in Burundi. Search the
+        // exact phrase with Bujumbura variants to improve local matching.
+        type PhotonFeature = { properties?: { name?: string; street?: string; housenumber?: string; district?: string; locality?: string; city?: string; state?: string; country?: string; countrycode?: string; osm_key?: string; osm_value?: string }; geometry?: { coordinates?: [number, number] } }
+        const terms = [query, `${query}, Bujumbura`, `Bujumbura ${query}`]
+        const responses = await Promise.all(terms.map(async term => {
+          const params = new URLSearchParams({ q: term, limit: '20', lang: 'en', countrycode: 'BI', lat: '-3.38', lon: '29.36', location_bias_scale: '0.1' })
+          const response = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, { signal: controller.signal, headers: { Accept: 'application/json' } })
+          if (!response.ok) throw new Error(`Venue search returned ${response.status}`)
+          return await response.json() as { features?: PhotonFeature[] }
+        }))
+        const features = responses.flatMap(data => data.features ?? [])
+        const uniqueFeatures = [...new Map(features.map(feature => {
+          const properties = feature.properties
+          const coordinates = feature.geometry?.coordinates
+          return [`${coordinates?.[0]},${coordinates?.[1]}`, feature] as const
+        })).values()]
+        const results: Array<{ display_name: string; name: string; lat: string; lon: string; class?: string; type?: string; address?: { city?: string; town?: string; village?: string }; custom?: boolean; _exactMatch: boolean }> = uniqueFeatures.flatMap(feature => {
+          const properties = feature.properties
+          const coordinates = feature.geometry?.coordinates
+          if (!properties || !coordinates || coordinates.length < 2 || properties.countrycode !== 'BI') return []
+          const name = properties.name || ''
+          const street = [properties.housenumber, properties.street].filter(Boolean).join(' ')
+          const displayName = [name, street, properties.district, properties.locality, properties.city, properties.state, properties.country].filter((part, index, parts) => part && parts.indexOf(part) === index).join(', ')
+          if (!displayName) return []
+          return [{ display_name: displayName, name: name || displayName.split(',')[0], lat: String(coordinates[1]), lon: String(coordinates[0]), class: properties.osm_key, type: properties.osm_value, address: { city: properties.city || properties.locality || properties.district }, _exactMatch: name.toLowerCase().includes(query.toLowerCase()) }]
+        }).sort((a, b) => Number(b._exactMatch) - Number(a._exactMatch)).slice(0, 20)
+        if (requestId !== venueSearchId.current) return
+        setVenueResults(results)
+        setVenueSearchMessage(results.length ? '' : 'No places found. Try a venue name, street, or nearby landmark.')
+      } catch {
+        if (controller.signal.aborted || requestId !== venueSearchId.current) return
+        setVenueResults([])
+        setVenueSearchMessage('Venue search is temporarily unavailable. Please try again.')
+      } finally {
+        if (requestId === venueSearchId.current) setVenueSearching(false)
       }
-    } catch {
-      setVenueResults([])
-    } finally {
-      setVenueSearching(false)
-    }
+    }, 650)
   }
 
   const selectVenue = (venue: (typeof venueResults)[number]) => {
-    setVenueSearch(venue.display_name)
+    venueSearchRequest.current?.abort()
+    if (venueSearchTimer.current) clearTimeout(venueSearchTimer.current)
+    setVenueSearching(false)
+    setVenueSearchMessage('')
+    setAddressSearch(venue.display_name)
     setVenueResults([])
-    setForm(current => ({ ...current, venue_latitude: Number(venue.lat), venue_longitude: Number(venue.lon) }))
+    setForm(current => ({ ...current, city: venue.display_name, venue_latitude: Number(venue.lat), venue_longitude: Number(venue.lon) }))
   }
 
   const handleCoverFile = (file: File | undefined) => {
@@ -2728,25 +2782,34 @@ function CreateEventPage({ orgId, event, onClose, onCreated }: { orgId: string; 
           ))}
           <div className="organizer-event-field organizer-event-field-venue">
             <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--muted-foreground)' }}>Venue name *</label>
-            <input value={form.venue} onChange={event => f('venue', event.target.value)} placeholder="Stade Intwari" className="w-full px-4 py-2.5 rounded-xl text-sm outline-none" style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#fff' }} />
-            <p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>This is the venue name attendees will see.</p>
+            <input value={form.venue} onChange={event => f('venue', event.target.value)} placeholder="e.g. Le Cristal" autoComplete="organization" className="w-full px-4 py-2.5 rounded-xl text-sm outline-none" style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
           </div>
-          <div className="organizer-event-field organizer-event-field-map relative">
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--muted-foreground)' }}>Map location</label>
-            <input value={venueSearch} onChange={event => void searchVenues(event.target.value)} placeholder="Search for the venue on the map" className="w-full px-4 py-2.5 rounded-xl text-sm outline-none" style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#fff' }} />
-            <p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{venueSearching ? 'Searching venues...' : form.venue_latitude ? 'Map location selected.' : 'Optional: search for a bar, hotel, school, restaurant, stadium, or other venue.'}</p>
-            {venueResults.length > 0 && <div className="absolute inset-x-0 top-full z-10 mt-2 overflow-hidden rounded-xl border shadow-2xl" style={{ background: '#1a1d1d', borderColor: 'var(--border)' }}>{venueResults.map(result => <button key={`${result.lat}-${result.lon}`} type="button" onClick={() => selectVenue(result)} className="block w-full border-b px-3 py-2.5 text-left text-xs last:border-0 hover:bg-white/5" style={{ borderColor: 'var(--border)' }}>{result.display_name}</button>)}</div>}
-            {form.venue_latitude !== null && form.venue_longitude !== null && <iframe title="Selected venue map" className="mt-3 h-40 w-full rounded-xl border" style={{ borderColor: 'var(--border)' }} src={`https://www.openstreetmap.org/export/embed.html?bbox=${form.venue_longitude - 0.01}%2C${form.venue_latitude - 0.01}%2C${form.venue_longitude + 0.01}%2C${form.venue_latitude + 0.01}&layer=mapnik&marker=${form.venue_latitude}%2C${form.venue_longitude}`} />}
+          <div ref={venueSearchContainerRef} className="organizer-event-field organizer-event-field-map relative">
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--muted-foreground)' }}>Venue address or map location *</label>
+            <input value={addressSearch} onFocus={() => setVenueSearchFocused(true)} onBlur={() => window.setTimeout(() => {
+              if (!venueSearchContainerRef.current?.contains(document.activeElement)) {
+                setVenueSearchFocused(false)
+                setVenueResults([])
+              }
+            }, 0)} onChange={event => { const address = event.target.value; setForm(current => ({ ...current, city: address, venue_latitude: null, venue_longitude: null })); searchVenues(address) }} placeholder="Search or enter a street, address, or landmark" autoComplete="street-address" role="combobox" aria-expanded={venueSearchFocused && venueResults.length > 0} aria-controls="venue-search-results" className="w-full px-4 py-2.5 rounded-xl text-sm outline-none" style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+            <p className="mt-1 text-[11px]" role={venueSearchMessage ? 'status' : undefined} style={{ color: venueSearchMessage.startsWith('Venue search is') ? '#d67b72' : 'var(--muted-foreground)' }}>{venueSearching ? 'Searching map locations…' : venueSearchMessage || (form.venue_latitude ? `Map location selected${form.city ? ` · ${form.city}` : ''}` : 'Choose a map suggestion for coordinates, or keep your own address and continue without coordinates.')}</p>
+            {venueSearchFocused && venueResults.length > 0 && <div id="venue-search-results" role="listbox" className="absolute inset-x-0 top-full z-10 mt-2 max-h-56 overflow-y-auto overscroll-contain rounded-xl border shadow-2xl" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>{venueResults.map(result => <button key={`${result.lat}-${result.lon}`} type="button" role="option" aria-selected="false" onMouseDown={event => event.preventDefault()} onClick={() => { selectVenue(result); setVenueSearchFocused(false) }} className="block w-full border-b px-3 py-2.5 text-left text-xs last:border-0 hover:bg-white/5" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}><strong className="block">{result.name || result.display_name.split(',')[0]}</strong><span className="mt-1 block opacity-70">{result.display_name}</span></button>)}</div>}
+            {form.venue_latitude !== null && form.venue_longitude !== null ? <iframe title="Selected venue map" className="mt-3 h-40 w-full rounded-xl border" style={{ borderColor: 'var(--border)' }} src={`https://www.openstreetmap.org/export/embed.html?bbox=${form.venue_longitude - 0.01}%2C${form.venue_latitude - 0.01}%2C${form.venue_longitude + 0.01}%2C${form.venue_latitude + 0.01}&layer=mapnik&marker=${form.venue_latitude}%2C${form.venue_longitude}`} /> : mapPreviewAddress.length >= 5 && <iframe title="Map preview for entered address" className="mt-3 h-40 w-full rounded-xl border" style={{ borderColor: 'var(--border)' }} src={`https://www.google.com/maps?q=${encodeURIComponent(mapPreviewAddress)}&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />}
           </div>
           <div className="organizer-event-field organizer-event-field-cover">
             <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--muted-foreground)' }}>Cover image</label>
-            <div className="organizer-event-cover-card rounded-xl p-3 space-y-3">
-              {coverPreview && <img src={coverPreview} alt="Cover preview" className="w-full h-36 rounded-lg object-cover" />}
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => handleCoverFile(e.target.files?.[0])}
-                className="w-full text-xs" style={{ color: 'var(--muted-foreground)' }} />
-              <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>PNG, JPG, WEBP or GIF. Maximum 5 MB.</p>
-              {!coverFile && <input value={form.cover_image} onChange={e => f('cover_image', e.target.value)} placeholder="Or paste an image URL"
-                className="w-full px-3 py-2.5 rounded-lg text-xs outline-none" style={{ background: 'var(--card)', border: '1px solid var(--border)', color: '#fff' }} />}
+            <div className={`organizer-event-cover-card${coverPreview || form.cover_image ? ' has-cover' : ''}`}>
+              <input id={`organizer-cover-upload-${event?.id ?? 'new'}`} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => handleCoverFile(e.target.files?.[0])} className="organizer-event-cover-input" />
+              <label htmlFor={`organizer-cover-upload-${event?.id ?? 'new'}`} className="organizer-event-cover-dropzone">
+                {(coverPreview || form.cover_image) && <img src={coverPreview || form.cover_image} alt="Event cover preview" className="organizer-event-cover-preview" />}
+                <span className="organizer-event-cover-overlay">
+                  <span className="organizer-event-cover-icon"><ImagePlus size={19} /></span>
+                  <strong>{coverPreview || form.cover_image ? 'Change cover image' : 'Upload an event cover'}</strong>
+                  <small>Choose a photo from your device</small>
+                  <span className="organizer-event-cover-browse">Browse images</span>
+                </span>
+              </label>
+              <p className="organizer-event-cover-help">PNG, JPG, WEBP or GIF · Maximum 5 MB</p>
             </div>
           </div>
           <div className="organizer-event-field-grid grid grid-cols-2 gap-3">
